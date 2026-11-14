@@ -259,3 +259,18 @@ export const stepInEntry = (
   if (index < 0) return undefined;
   return entry.cells[index + offset];
 };
+
+/** First empty cell after `pos` along `entry`, skipping filled cells. */
+export const nextEmptyInEntry = (
+  entry: EntryView,
+  pos: CellPos,
+  letters: readonly string[]
+): CellPos | undefined => {
+  const index = entry.cells.findIndex(
+    (cell) => cell.row === pos.row && cell.col === pos.col
+  );
+  if (index < 0) return undefined;
+  return entry.cells
+    .slice(index + 1)
+    .find((cell) => (letters[cell.row]?.[cell.col] ?? EMPTY) === EMPTY);
+};

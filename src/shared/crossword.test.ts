@@ -4,6 +4,7 @@ import {
   emptyGrid,
   isSolved,
   isValidGrid,
+  nextEmptyInEntry,
   stepInEntry,
   toPuzzleView,
   wrongCells,
@@ -105,5 +106,22 @@ describe('grid helpers', () => {
       col: 2,
     });
     expect(stepInEntry(across, { row: 0, col: 2 }, 1)).toBeUndefined();
+  });
+
+  it('skips filled cells to reach the next empty one', () => {
+    const across = crossword.entries.find((e) => e.key === 'across-1');
+    expect(across).toBeDefined();
+    if (!across) return;
+    expect(nextEmptyInEntry(across, { row: 0, col: 0 }, ['C..'])).toEqual({
+      row: 0,
+      col: 1,
+    });
+    expect(nextEmptyInEntry(across, { row: 0, col: 0 }, ['CA.'])).toEqual({
+      row: 0,
+      col: 2,
+    });
+    expect(
+      nextEmptyInEntry(across, { row: 0, col: 2 }, ['CAT'])
+    ).toBeUndefined();
   });
 });

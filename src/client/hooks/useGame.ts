@@ -16,6 +16,7 @@ import {
   BLOCK,
   EMPTY,
   cellKey,
+  nextEmptyInEntry,
   orderedEntries,
   stepInEntry,
 } from '../../shared/crossword';
@@ -243,7 +244,9 @@ export const useGame = () => {
         const entries = index.entries.get(key);
         const entry = entries?.[prev.cursor.direction];
         const letters = withLetter(prev.letters, prev.cursor, letter);
-        const next = entry ? stepInEntry(entry, prev.cursor, 1) : undefined;
+        const next = entry
+          ? nextEmptyInEntry(entry, prev.cursor, letters)
+          : undefined;
         return {
           ...prev,
           letters,
