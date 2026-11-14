@@ -113,13 +113,6 @@ export const DragBoard = ({
               const selected =
                 cursor?.row === cell.row && cursor.col === cell.col;
               const inEntry = activeCells.has(key);
-              const fill = cell.block
-                ? 'fill-neutral-800 dark:fill-neutral-900'
-                : selected
-                  ? 'fill-orange-300 dark:fill-orange-800'
-                  : inEntry
-                    ? 'fill-orange-100 dark:fill-orange-950'
-                    : 'fill-white dark:fill-neutral-900';
               return (
                 <g>
                   <rect
@@ -129,18 +122,44 @@ export const DragBoard = ({
                     width={CELL}
                     height={CELL}
                     rx={6}
-                    className={`${fill} ${
-                      selected
-                        ? 'stroke-[#d93900]'
-                        : 'stroke-neutral-300 dark:stroke-neutral-700'
-                    }`}
-                    strokeWidth={selected ? 3 : 1}
+                    className={
+                      cell.block
+                        ? 'fill-neutral-800 stroke-neutral-300 dark:fill-neutral-900 dark:stroke-neutral-700'
+                        : 'fill-white stroke-neutral-300 dark:fill-neutral-900 dark:stroke-neutral-700'
+                    }
+                    strokeWidth={1}
+                    dragologyZIndex={-1}
                     onClick={
                       disabled || cell.block
                         ? undefined
                         : () => onSelectCell({ row: cell.row, col: cell.col })
                     }
                   />
+                  {!cell.block && (
+                    <g>
+                      <rect
+                        x={x}
+                        y={y}
+                        width={CELL}
+                        height={CELL}
+                        rx={6}
+                        className="fill-orange-100 dark:fill-orange-950"
+                        opacity={inEntry ? 1 : 0}
+                        pointerEvents="none"
+                      />
+                      <rect
+                        x={x}
+                        y={y}
+                        width={CELL}
+                        height={CELL}
+                        rx={6}
+                        className="fill-orange-300 stroke-[#d93900] dark:fill-orange-800"
+                        strokeWidth={3}
+                        opacity={selected ? 1 : 0}
+                        pointerEvents="none"
+                      />
+                    </g>
+                  )}
                   {cell.number !== null && (
                     <text
                       x={x + 5}
@@ -164,7 +183,16 @@ export const DragBoard = ({
                 id={tile.id}
                 transform={translate(cellX(tile.col), cellY(tile.row))}
                 dragologyZIndex={1}
+                pointerEvents="none"
               >
+                <rect
+                  width={CELL}
+                  height={CELL}
+                  rx={10}
+                  className="fill-orange-100 stroke-[#d93900] dark:fill-orange-950"
+                  strokeWidth={2}
+                  opacity={0}
+                />
                 <text
                   x={CELL / 2}
                   y={CELL / 2}
@@ -237,10 +265,21 @@ export const DragBoard = ({
             fontWeight={700}
             letterSpacing={1.5}
             className="fill-neutral-500 dark:fill-neutral-400"
+            opacity={rackTiles.length > 0 ? 1 : 0}
           >
-            {rackTiles.length > 0
-              ? 'DRAG A LETTER ONTO THE BOARD'
-              : 'RACK EMPTY — END YOUR TURN'}
+            DRAG A LETTER ONTO THE BOARD
+          </text>
+          <text
+            x={BASE_WIDTH / 2}
+            y={RACK_Y - 12}
+            textAnchor="middle"
+            fontSize={11}
+            fontWeight={700}
+            letterSpacing={1.5}
+            className="fill-neutral-500 dark:fill-neutral-400"
+            opacity={rackTiles.length > 0 ? 0 : 1}
+          >
+            RACK EMPTY — END YOUR TURN
           </text>
         </g>
       );
