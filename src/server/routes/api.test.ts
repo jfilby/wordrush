@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
+  EndTurnResponse,
   GameResponse,
   SaveLettersResponse,
   SubmitResponse,
@@ -154,6 +155,12 @@ describe('game API', () => {
     expect(game.puzzle.entries).toHaveLength(10);
     expect(JSON.stringify(game)).not.toContain(puzzle.solution.join(''));
     expect(game.letters).toHaveLength(5);
+    expect(game.rack).toHaveLength(5);
+    expect(game.turn).toBe(1);
+    expect(new Set(game.rack.map((tile) => tile.id)).size).toBe(5);
+    for (const tile of game.rack) {
+      expect(tile.letter).toMatch(/^[A-Z]$/);
+    }
     expect(game.startedAt).toBe(Date.now());
     expect(game.leaderboard).toEqual([]);
     expect(game.completion).toBeNull();
@@ -165,11 +172,13 @@ describe('game API', () => {
 
     const saved = await postJson<SaveLettersResponse>('/game/letters', {
       letters,
+      rack: game.rack,
     });
     expect(saved.type).toBe('saved');
 
     const reloaded = await getGame();
     expect(reloaded.letters).toEqual(letters);
+    expect(reloaded.rack).toEqual(game.rack);
 
     const invalid = await api.request('/game/letters', {
       method: 'POST',
@@ -177,6 +186,41 @@ describe('game API', () => {
       body: JSON.stringify({ letters: ['A'] }),
     });
     expect(invalid.status).toBe(400);
+  });
+
+  it('refills the rack when a turn ends', async () => {
+    const game = await getGame();
+    const kept = game.rack.slice(0, 2);
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: game.letters,
+      rack: kept,
+    });
+
+    expect(ended.type).toBe('turn');
+    expect(ended.turn).toBe(2);
+    expect(ended.rack).toHaveLength(5);
+    expect(ended.rack.slice(0, 2)).toEqual(kept);
+    expect(
+      ended.rack
+        .slice(2)
+        .every((tile) => game.rack.every((old) => old.id !== tile.id))
+    ).toBe(true);
+
+    const reloaded = await getGame();
+    expect(reloaded.turn).toBe(2);
+    expect(reloaded.rack).toEqual(ended.rack);
+  });
+
+  it('draws the next rack from letters still needed', async () => {
+    const almost = [...puzzle.solution];
+    almost[0] = '#.AD#';
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: almost,
+      rack: [],
+    });
+
+    expect(ended.rack.map((tile) => tile.letter)).toEqual(['B']);
   });
 
   it('checks answers on the server', async () => {

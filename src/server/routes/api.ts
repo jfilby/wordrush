@@ -1,10 +1,13 @@
 import { Hono, type Context } from 'hono';
 import { context, reddit } from '@devvit/web/server';
-import type {
-  ErrorResponse,
-  GameResponse,
-  SaveLettersResponse,
-  SubmitResponse,
+import {
+  isRack,
+  type EndTurnResponse,
+  type ErrorResponse,
+  type GameResponse,
+  type RackTile,
+  type SaveLettersResponse,
+  type SubmitResponse,
 } from '../../shared/api';
 import {
   isLetterGrid,
@@ -13,10 +16,11 @@ import {
   type Crossword,
 } from '../../shared/crossword';
 import {
+  endTurn,
   getLeaderboard,
   loadAttempt,
   rankOf,
-  saveLetters,
+  saveState,
   submitAttempt,
 } from '../core/game';
 import { getPuzzle } from '../core/puzzles';
@@ -46,6 +50,20 @@ const readLetters = async (
   return letters;
 };
 
+const readSaveBody = async (
+  c: Context,
+  puzzle: Crossword
+): Promise<{ letters: string[]; rack: RackTile[] } | null> => {
+  const body = await c.req
+    .json<{ letters?: unknown; rack?: unknown }>()
+    .catch(() => null);
+  const letters = body?.letters;
+  const rack = body?.rack;
+  if (!isLetterGrid(letters) || !isValidGrid(puzzle, letters)) return null;
+  if (!isRack(rack)) return null;
+  return { letters, rack };
+};
+
 api.get('/game', async (c) => {
   const postId = context.postId;
   if (!postId) {
@@ -65,6 +83,8 @@ api.get('/game', async (c) => {
       type: 'game',
       puzzle: toPuzzleView(puzzle),
       letters: attempt.letters,
+      rack: attempt.rack,
+      turn: attempt.turn,
       startedAt: attempt.startedAt,
       username,
       completion:
@@ -91,16 +111,53 @@ api.post('/game/letters', async (c) => {
     );
   }
   const puzzle = puzzleFromPost();
-  const letters = await readLetters(c, puzzle);
-  if (letters === null) {
+  const body = await readSaveBody(c, puzzle);
+  if (body === null) {
     return c.json<ErrorResponse>(
       { type: 'error', message: 'Invalid grid' },
       400
     );
   }
   const { userId } = await viewer();
-  await saveLetters(postId, userId, letters);
+  await saveState(postId, userId, body.letters, body.rack);
   return c.json<SaveLettersResponse>({ type: 'saved' });
+});
+
+api.post('/game/turn', async (c) => {
+  const postId = context.postId;
+  if (!postId) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'postId is required' },
+      400
+    );
+  }
+  const puzzle = puzzleFromPost();
+  const body = await readSaveBody(c, puzzle);
+  if (body === null) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Invalid grid' },
+      400
+    );
+  }
+  const { userId } = await viewer();
+  const result = await endTurn({
+    postId,
+    userId,
+    puzzle,
+    letters: body.letters,
+    rack: body.rack,
+  });
+  if (result === null) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'This puzzle is already solved' },
+      409
+    );
+  }
+  return c.json<EndTurnResponse>({
+    type: 'turn',
+    rack: result.rack,
+    turn: result.turn,
+  });
 });
 
 api.post('/game/submit', async (c) => {

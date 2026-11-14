@@ -51,6 +51,9 @@ export type Crossword = PuzzleView & {
 export const BLOCK = '#';
 export const EMPTY = '.';
 
+/** Most letters a player can hold in their rack. */
+export const RACK_SIZE = 5;
+
 /** Grid rows as strings: `A`-`Z` for letters, `.` for empty, `#` for blocks. */
 export type LetterGrid = readonly string[];
 
@@ -236,6 +239,48 @@ export const wrongCells = (
     }
   }
   return wrong;
+};
+
+/** Solution letters for white cells that are still empty or wrong. */
+export const neededLetters = (
+  crossword: Crossword,
+  letters: LetterGrid
+): string[] => {
+  const needed: string[] = [];
+  for (let row = 0; row < crossword.size; row += 1) {
+    const answer = crossword.solution[row] ?? '';
+    const guess = letters[row] ?? '';
+    for (let col = 0; col < crossword.size; col += 1) {
+      const letter = answer[col];
+      if (letter !== undefined && letter !== BLOCK && guess[col] !== letter) {
+        needed.push(letter);
+      }
+    }
+  }
+  return needed;
+};
+
+/**
+ * Draws up to `count` letters from the cells that still need filling.
+ * Using the solution letters keeps every refill playable; positions stay
+ * hidden. `random` is injectable so tests can be deterministic.
+ */
+export const drawRack = (
+  crossword: Crossword,
+  letters: LetterGrid,
+  count: number,
+  random: () => number = Math.random
+): string[] => {
+  const pool = neededLetters(crossword, letters);
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    const current = pool[i];
+    const swap = pool[j];
+    if (current === undefined || swap === undefined) continue;
+    pool[i] = swap;
+    pool[j] = current;
+  }
+  return pool.slice(0, Math.max(0, count));
 };
 
 export const orderedEntries = (

@@ -1,50 +1,35 @@
 import './index.css';
 
-import { StrictMode, useCallback, useEffect, useRef } from 'react';
+import { StrictMode, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { CellPos, EntryView } from '../shared/crossword';
+import type { CellPos } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
 import { ClueBar, ClueLists } from './components/Clues';
-import { CrosswordGrid } from './components/CrosswordGrid';
+import { DragBoard } from './components/DragBoard';
 import { Leaderboard } from './components/Leaderboard';
 import { useGame } from './hooks/useGame';
 import { formatTime } from './lib/format';
 
-/** Keys typed outside the crossword's hidden input must not be eaten. */
-const isTextTarget = (
-  target: EventTarget | null,
-  input: HTMLInputElement | null
-): boolean => {
-  if (!(target instanceof HTMLElement) || target === input) return false;
-  if (target.isContentEditable) return true;
-  return /^(input|textarea|select)$/i.test(target.tagName);
-};
-
 export const App = () => {
   const game = useGame();
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  const focusInput = useCallback(() => {
-    inputRef.current?.focus({ preventScroll: true });
-  }, []);
+  const activeCells = useMemo(
+    () =>
+      new Set((game.currentEntry?.cells ?? []).map((cell) => cellKey(cell))),
+    [game.currentEntry]
+  );
 
-  // Claim keyboard focus once the board renders.
-  useEffect(() => {
-    if (game.status === 'ready') focusInput();
-  }, [game.status, focusInput]);
-
-  // Window-level so typing works even if the hidden input lost focus.
-  const { handleKey } = game;
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isTextTarget(event.target, inputRef.current)) return;
-      if (handleKey(event.key, event.shiftKey)) event.preventDefault();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleKey]);
+  const { cursor, selectCell: selectCellAt, toggleDirection } = game;
+  const selectCell = useCallback(
+    (pos: CellPos) => {
+      if (cursor?.row === pos.row && cursor.col === pos.col) {
+        toggleDirection(pos);
+      } else {
+        selectCellAt(pos);
+      }
+    },
+    [cursor, selectCellAt, toggleDirection]
+  );
 
   if (game.status === 'loading') {
     return (
@@ -66,24 +51,6 @@ export const App = () => {
   }
 
   const puzzle = game.puzzle;
-  const activeCells = new Set(
-    (game.currentEntry?.cells ?? []).map((cell) => cellKey(cell))
-  );
-
-  const selectCell = (pos: CellPos) => {
-    game.selectCell(pos);
-    focusInput();
-  };
-
-  const selectEntry = (entry: EntryView) => {
-    game.selectEntry(entry);
-    focusInput();
-  };
-
-  const stepEntry = (offset: number) => {
-    game.nextEntry(offset);
-    focusInput();
-  };
 
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
@@ -102,29 +69,14 @@ export const App = () => {
             <p className="font-mono text-2xl tabular-nums">
               {formatTime(game.elapsedMs)}
             </p>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              Turn {game.turn}
+            </p>
             <p className="max-w-[10rem] truncate text-xs text-neutral-500 dark:text-neutral-400">
               u/{game.username || 'anonymous'}
             </p>
           </div>
         </header>
-
-        <input
-          ref={inputRef}
-          aria-label="Crossword keyboard input"
-          autoCapitalize="characters"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          className="pointer-events-none absolute h-px w-px border-0 bg-transparent p-0 opacity-0 outline-none"
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            event.currentTarget.value = '';
-            const found = value.toUpperCase().match(/[A-Z]/g);
-            if (found) {
-              for (const letter of found) game.writeLetter(letter);
-            }
-          }}
-        />
 
         {game.completion && (
           <div
@@ -150,32 +102,43 @@ export const App = () => {
           <div className="flex w-full flex-col gap-3 md:w-[min(48%,420px)]">
             <ClueBar
               entry={game.currentEntry}
-              onPrevious={() => stepEntry(-1)}
-              onNext={() => stepEntry(1)}
+              onPrevious={() => game.nextEntry(-1)}
+              onNext={() => game.nextEntry(1)}
             />
-            <CrosswordGrid
+            <DragBoard
               puzzle={puzzle}
               letters={game.letters}
+              rack={game.rack}
+              placements={game.placements}
               cursor={game.cursor}
               activeCells={activeCells}
               disabled={game.completion !== null}
               onSelectCell={selectCell}
-              onToggleDirection={game.toggleDirection}
+              onPlaceTile={game.placeTile}
             />
             {!game.completion && (
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void game.submit()}
-                  disabled={!game.canSubmit}
-                  className="rounded-full bg-[#d93900] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#b32e00] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {game.submitting ? 'Checking…' : 'Submit'}
-                </button>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void game.submit()}
+                    disabled={!game.canSubmit}
+                    className="rounded-full bg-[#d93900] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#b32e00] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {game.submitting ? 'Checking…' : 'Submit'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void game.endTurn()}
+                    disabled={!game.canEndTurn}
+                    className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-800 transition-colors hover:border-neutral-400 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-100 dark:hover:border-neutral-500"
+                  >
+                    {game.endingTurn ? 'Refilling…' : 'End turn'}
+                  </button>
+                </div>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  {game.canSubmit
-                    ? 'Grid filled. Submit when ready.'
-                    : 'Type letters; double-click a square to flip direction.'}
+                  Drag up to five letters into the grid. End your turn to draw a
+                  fresh rack. Click a square again to flip direction.
                 </p>
               </div>
             )}
@@ -184,7 +147,7 @@ export const App = () => {
             <ClueLists
               entries={puzzle.entries}
               activeKey={game.currentEntry?.key ?? null}
-              onSelect={selectEntry}
+              onSelect={game.selectEntry}
             />
             <Leaderboard rows={game.leaderboard} />
           </div>

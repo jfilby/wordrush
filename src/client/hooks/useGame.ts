@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  EndTurnResponse,
   ErrorResponse,
   GameResponse,
   LeaderboardRow,
+  RackTile,
   SubmitResponse,
 } from '../../shared/api';
 import type {
@@ -12,14 +14,7 @@ import type {
   EntryView,
   PuzzleView,
 } from '../../shared/crossword';
-import {
-  BLOCK,
-  EMPTY,
-  cellKey,
-  nextEmptyInEntry,
-  orderedEntries,
-  stepInEntry,
-} from '../../shared/crossword';
+import { BLOCK, EMPTY, cellKey, orderedEntries } from '../../shared/crossword';
 
 export type Cursor = CellPos & { direction: Direction };
 
@@ -33,6 +28,10 @@ type State = {
   error: string | null;
   puzzle: PuzzleView | null;
   letters: string[];
+  rack: RackTile[];
+  /** Cell key to the rack tile that filled it, for stable drag ids. */
+  placements: Record<string, string>;
+  turn: number;
   cursor: Cursor | null;
   startedAt: number;
   username: string;
@@ -40,6 +39,7 @@ type State = {
   leaderboard: LeaderboardRow[];
   notice: string | null;
   submitting: boolean;
+  endingTurn: boolean;
 };
 
 const initialState: State = {
@@ -47,6 +47,9 @@ const initialState: State = {
   error: null,
   puzzle: null,
   letters: [],
+  rack: [],
+  placements: {},
+  turn: 1,
   cursor: null,
   startedAt: 0,
   username: '',
@@ -54,6 +57,7 @@ const initialState: State = {
   leaderboard: [],
   notice: null,
   submitting: false,
+  endingTurn: false,
 };
 
 const indexPuzzle = (puzzle: PuzzleView | null): PuzzleIndex => {
@@ -108,6 +112,9 @@ const isFilled = (
   });
 };
 
+const rackSnapshot = (rack: readonly RackTile[]): string =>
+  rack.map((tile) => `${tile.id}:${tile.letter}`).join(',');
+
 export const useGame = () => {
   const [state, setState] = useState<State>(initialState);
   const savedRef = useRef<string>('');
@@ -126,12 +133,17 @@ export const useGame = () => {
           setState({ ...initialState, status: 'error', error: data.message });
           return;
         }
-        savedRef.current = data.letters.join('/');
+        savedRef.current = `${data.letters.join('/')}|${rackSnapshot(
+          data.rack
+        )}`;
         setState({
           status: 'ready',
           error: null,
           puzzle: data.puzzle,
           letters: data.letters,
+          rack: data.rack,
+          placements: {},
+          turn: data.turn,
           cursor: firstCursor(data.puzzle),
           startedAt: data.startedAt,
           username: data.username,
@@ -139,6 +151,7 @@ export const useGame = () => {
           leaderboard: data.leaderboard,
           notice: null,
           submitting: false,
+          endingTurn: false,
         });
       } catch (error) {
         if (cancelled) return;
@@ -165,20 +178,20 @@ export const useGame = () => {
   // Persist progress after a short idle period.
   useEffect(() => {
     if (state.status !== 'ready' || state.completion) return;
-    const snapshot = state.letters.join('/');
+    const snapshot = `${state.letters.join('/')}|${rackSnapshot(state.rack)}`;
     if (snapshot === savedRef.current) return;
     const timer = setTimeout(() => {
       savedRef.current = snapshot;
       void fetch('/api/game/letters', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ letters: state.letters }),
+        body: JSON.stringify({ letters: state.letters, rack: state.rack }),
       }).catch((error: unknown) => {
         console.error('Failed to save progress', error);
       });
     }, 600);
     return () => clearTimeout(timer);
-  }, [state.letters, state.status, state.completion]);
+  }, [state.letters, state.rack, state.status, state.completion]);
 
   const selectCell = useCallback(
     (pos: CellPos) => {
@@ -234,71 +247,31 @@ export const useGame = () => {
     [index]
   );
 
-  const writeLetter = useCallback(
-    (letter: string) => {
+  const placeTile = useCallback(
+    (tileId: string, pos: CellPos) => {
       setState((prev) => {
-        if (!prev.cursor || !prev.puzzle || prev.completion) return prev;
-        const key = cellKey(prev.cursor);
-        const cell = index.cells.get(key);
+        if (prev.completion || !prev.puzzle) return prev;
+        const tile = prev.rack.find((item) => item.id === tileId);
+        if (!tile) return prev;
+        const cell = index.cells.get(cellKey(pos));
         if (!cell || cell.block) return prev;
-        const entries = index.entries.get(key);
-        const entry = entries?.[prev.cursor.direction];
-        const letters = withLetter(prev.letters, prev.cursor, letter);
-        const next = entry
-          ? nextEmptyInEntry(entry, prev.cursor, letters)
-          : undefined;
+        const entries = index.entries.get(cellKey(pos));
+        const direction: Direction =
+          prev.cursor && entries?.[prev.cursor.direction]
+            ? prev.cursor.direction
+            : entries?.across
+              ? 'across'
+              : entries?.down
+                ? 'down'
+                : 'across';
         return {
           ...prev,
-          letters,
-          cursor: next
-            ? { ...next, direction: prev.cursor.direction }
-            : prev.cursor,
+          letters: withLetter(prev.letters, pos, tile.letter),
+          rack: prev.rack.filter((item) => item.id !== tileId),
+          placements: { ...prev.placements, [cellKey(pos)]: tileId },
+          cursor: { row: pos.row, col: pos.col, direction },
           notice: null,
         };
-      });
-    },
-    [index]
-  );
-
-  const backspace = useCallback(() => {
-    setState((prev) => {
-      if (!prev.cursor || prev.completion) return prev;
-      const current = prev.letters[prev.cursor.row]?.[prev.cursor.col] ?? EMPTY;
-      if (current !== EMPTY) {
-        return {
-          ...prev,
-          letters: withLetter(prev.letters, prev.cursor, EMPTY),
-          notice: null,
-        };
-      }
-      const entry = index.entries.get(cellKey(prev.cursor))?.[
-        prev.cursor.direction
-      ];
-      const previous = entry ? stepInEntry(entry, prev.cursor, -1) : undefined;
-      if (!previous) return prev;
-      return {
-        ...prev,
-        letters: withLetter(prev.letters, previous, EMPTY),
-        cursor: { ...previous, direction: prev.cursor.direction },
-        notice: null,
-      };
-    });
-  }, [index]);
-
-  const moveCursor = useCallback(
-    (rowDelta: number, colDelta: number) => {
-      setState((prev) => {
-        if (!prev.cursor || prev.completion) return prev;
-        const direction: Direction = rowDelta === 0 ? 'across' : 'down';
-        const target = {
-          row: prev.cursor.row + rowDelta,
-          col: prev.cursor.col + colDelta,
-        };
-        const cell = index.cells.get(cellKey(target));
-        if (!cell || cell.block) {
-          return { ...prev, cursor: { ...prev.cursor, direction } };
-        }
-        return { ...prev, cursor: { ...target, direction } };
       });
     },
     [index]
@@ -330,6 +303,46 @@ export const useGame = () => {
     },
     [index]
   );
+
+  const endTurn = useCallback(async () => {
+    if (!state.puzzle || state.completion || state.endingTurn) return;
+    setState((prev) => ({ ...prev, endingTurn: true, notice: null }));
+    try {
+      const response = await fetch('/api/game/turn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ letters: state.letters, rack: state.rack }),
+      });
+      const data: EndTurnResponse | ErrorResponse = await response.json();
+      if (data.type === 'turn') {
+        setState((prev) => ({
+          ...prev,
+          rack: data.rack,
+          turn: data.turn,
+          endingTurn: false,
+        }));
+      } else {
+        setState((prev) => ({
+          ...prev,
+          endingTurn: false,
+          notice: data.message,
+        }));
+      }
+    } catch (error) {
+      console.error('Failed to end turn', error);
+      setState((prev) => ({
+        ...prev,
+        endingTurn: false,
+        notice: 'Could not end your turn. Try again.',
+      }));
+    }
+  }, [
+    state.puzzle,
+    state.completion,
+    state.endingTurn,
+    state.letters,
+    state.rack,
+  ]);
 
   const submit = useCallback(async () => {
     if (!state.puzzle || state.completion || state.submitting) return;
@@ -378,53 +391,6 @@ export const useGame = () => {
     }
   }, [state.puzzle, state.completion, state.submitting, state.letters]);
 
-  const handleKey = useCallback(
-    (key: string, shiftKey: boolean): boolean => {
-      if (state.completion) return false;
-      if (key === 'Tab') {
-        nextEntry(shiftKey ? -1 : 1);
-        return true;
-      }
-      if (key === 'Backspace' || key === 'Delete') {
-        backspace();
-        return true;
-      }
-      if (key === 'ArrowLeft') {
-        moveCursor(0, -1);
-        return true;
-      }
-      if (key === 'ArrowRight') {
-        moveCursor(0, 1);
-        return true;
-      }
-      if (key === 'ArrowUp') {
-        moveCursor(-1, 0);
-        return true;
-      }
-      if (key === 'ArrowDown') {
-        moveCursor(1, 0);
-        return true;
-      }
-      if (key === ' ' || key === 'Enter') {
-        toggleDirection();
-        return true;
-      }
-      if (/^[A-Za-z]$/.test(key)) {
-        writeLetter(key.toUpperCase());
-        return true;
-      }
-      return false;
-    },
-    [
-      state.completion,
-      nextEntry,
-      backspace,
-      moveCursor,
-      toggleDirection,
-      writeLetter,
-    ]
-  );
-
   const currentEntry = useMemo(() => {
     if (!state.cursor) return null;
     const entries = index.entries.get(cellKey(state.cursor));
@@ -448,12 +414,17 @@ export const useGame = () => {
       !state.completion &&
       !state.submitting &&
       isFilled(state.puzzle, state.letters),
+    canEndTurn:
+      state.status === 'ready' &&
+      !state.completion &&
+      !state.submitting &&
+      !state.endingTurn,
     selectCell,
     selectEntry,
     nextEntry,
     toggleDirection,
-    writeLetter,
+    placeTile,
+    endTurn,
     submit,
-    handleKey,
   };
 };

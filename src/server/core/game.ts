@@ -1,6 +1,8 @@
 import { redis } from '@devvit/web/server';
-import type { LeaderboardRow } from '../../shared/api';
+import { isRack, type LeaderboardRow, type RackTile } from '../../shared/api';
 import {
+  RACK_SIZE,
+  drawRack,
   emptyGrid,
   isLetterGrid,
   isSolved,
@@ -15,8 +17,23 @@ const LEADERBOARD_SIZE = 10;
 
 export type Attempt = {
   letters: string[];
+  rack: RackTile[];
+  turn: number;
   startedAt: number;
   elapsedMs: number | null;
+};
+
+let tileSequence = 0;
+
+/** Rack tiles need stable ids for dragging, including duplicate letters. */
+const makeTile = (letter: string): RackTile => {
+  tileSequence += 1;
+  const stamp = Date.now().toString(36);
+  const salt = Math.random().toString(36).slice(2, 6);
+  return {
+    id: `tile-${stamp}-${tileSequence.toString(36)}-${salt}`,
+    letter,
+  };
 };
 
 export type SubmitResult =
@@ -49,6 +66,17 @@ const positiveNumber = (raw: string | undefined): number | null => {
   return Number.isFinite(value) && value > 0 ? value : null;
 };
 
+const parseRack = (raw: string | undefined): RackTile[] | null => {
+  if (raw === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (isRack(parsed)) return parsed;
+  } catch {
+    // Corrupt storage: draw a fresh rack.
+  }
+  return null;
+};
+
 export const loadAttempt = async (
   postId: string,
   userId: string,
@@ -57,28 +85,68 @@ export const loadAttempt = async (
   const key = attemptKey(postId, userId);
   const stored = await redis.hGetAll(key);
   const startedAt = positiveNumber(stored.startedAt);
+  const turn = positiveNumber(stored.turn) ?? 1;
   const elapsedMs = positiveNumber(stored.elapsedMs);
   const letters = parseLetters(stored.letters, puzzle);
+  const storedRack = parseRack(stored.rack);
+  const rack = storedRack ?? drawRack(puzzle, letters, RACK_SIZE).map(makeTile);
+
   if (startedAt === null) {
     const now = Date.now();
     await redis.hSet(key, {
       startedAt: String(now),
       letters: JSON.stringify(letters),
+      rack: JSON.stringify(rack),
+      turn: String(turn),
     });
-    return { letters, startedAt: now, elapsedMs };
+    return { letters, rack, turn, startedAt: now, elapsedMs };
   }
-  return { letters, startedAt, elapsedMs };
+
+  if (storedRack === null) {
+    await redis.hSet(key, { rack: JSON.stringify(rack) });
+  }
+  return { letters, rack, turn, startedAt, elapsedMs };
 };
 
-export const saveLetters = async (
+export const saveState = async (
   postId: string,
   userId: string,
-  letters: LetterGrid
+  letters: LetterGrid,
+  rack: readonly RackTile[]
 ): Promise<void> => {
   const key = attemptKey(postId, userId);
   const completed = await redis.hGet(key, 'elapsedMs');
   if (completed !== undefined) return;
-  await redis.hSet(key, { letters: JSON.stringify(letters) });
+  await redis.hSet(key, {
+    letters: JSON.stringify(letters),
+    rack: JSON.stringify(rack),
+  });
+};
+
+/** Saves the board and tops the rack back up to five letters. */
+export const endTurn = async (params: {
+  postId: string;
+  userId: string;
+  puzzle: Crossword;
+  letters: LetterGrid;
+  rack: readonly RackTile[];
+}): Promise<{ rack: RackTile[]; turn: number } | null> => {
+  const { postId, userId, puzzle, letters, rack } = params;
+  const key = attemptKey(postId, userId);
+  const completed = await redis.hGet(key, 'elapsedMs');
+  if (completed !== undefined) return null;
+
+  const stored = await redis.hGetAll(key);
+  const turn = (positiveNumber(stored.turn) ?? 1) + 1;
+  const room = Math.max(0, RACK_SIZE - rack.length);
+  const refill = drawRack(puzzle, letters, room).map(makeTile);
+  const nextRack = [...rack, ...refill];
+  await redis.hSet(key, {
+    letters: JSON.stringify(letters),
+    rack: JSON.stringify(nextRack),
+    turn: String(turn),
+  });
+  return { rack: nextRack, turn };
 };
 
 export const rankOf = async (

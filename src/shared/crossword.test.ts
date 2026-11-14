@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCrossword,
+  drawRack,
   emptyGrid,
   isSolved,
   isValidGrid,
+  neededLetters,
   nextEmptyInEntry,
   stepInEntry,
   toPuzzleView,
@@ -123,5 +125,26 @@ describe('grid helpers', () => {
     expect(
       nextEmptyInEntry(across, { row: 0, col: 2 }, ['CAT'])
     ).toBeUndefined();
+  });
+});
+
+describe('rack drawing', () => {
+  const crossword = buildCrossword(spec());
+
+  it('lists letters from empty and wrong cells only', () => {
+    expect(neededLetters(crossword, ['CAT', 'ARE', 'TE.'])).toEqual(['A']);
+    expect(neededLetters(crossword, ['CAT', 'ARE', 'TEA'])).toEqual([]);
+    expect(neededLetters(crossword, ['...', '...', '...'])).toHaveLength(9);
+  });
+
+  it('draws from the needed letters and caps the rack', () => {
+    const rack = drawRack(crossword, ['...', '...', '...'], 5, () => 0);
+    const pool = ['C', 'A', 'T', 'A', 'R', 'E', 'T', 'E', 'A'];
+    expect(rack).toHaveLength(5);
+    for (const letter of rack) expect(pool).toContain(letter);
+  });
+
+  it('returns fewer letters when few are left', () => {
+    expect(drawRack(crossword, ['CAT', 'ARE', 'TE.'], 5)).toEqual(['A']);
   });
 });

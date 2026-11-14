@@ -1,4 +1,8 @@
-import type { CellPos, PuzzleView } from './crossword';
+import {
+  RACK_SIZE,
+  type CellPos,
+  type PuzzleView,
+} from './crossword';
 
 export type LeaderboardRow = {
   rank: number;
@@ -12,11 +16,36 @@ export type CompletionView = {
   rank: number | null;
 };
 
+/** A draggable letter in the player's rack. */
+export type RackTile = {
+  readonly id: string;
+  readonly letter: string;
+};
+
+const isRackTile = (value: unknown): value is RackTile => {
+  if (typeof value !== 'object' || value === null) return false;
+  if (!('id' in value) || typeof value.id !== 'string' || value.id === '') {
+    return false;
+  }
+  if (!('letter' in value) || typeof value.letter !== 'string') return false;
+  return /^[A-Z]$/.test(value.letter);
+};
+
+/** Validates a rack from storage or a request body. */
+export const isRack = (value: unknown): value is RackTile[] =>
+  Array.isArray(value) &&
+  value.length <= RACK_SIZE &&
+  value.every((tile) => isRackTile(tile));
+
 export type GameResponse = {
   type: 'game';
   puzzle: PuzzleView;
   /** Rows of `A`-`Z` letters, `.` empty, `#` block. */
   letters: string[];
+  /** Up to five letters the player can drag onto the board. */
+  rack: RackTile[];
+  /** Starts at 1 and increments whenever a turn ends. */
+  turn: number;
   /** Server timestamp when this attempt opened. */
   startedAt: number;
   username: string;
@@ -26,10 +55,22 @@ export type GameResponse = {
 
 export type SaveLettersRequest = {
   letters: string[];
+  rack: RackTile[];
 };
 
 export type SaveLettersResponse = {
   type: 'saved';
+};
+
+export type EndTurnRequest = {
+  letters: string[];
+  rack: RackTile[];
+};
+
+export type EndTurnResponse = {
+  type: 'turn';
+  rack: RackTile[];
+  turn: number;
 };
 
 export type SubmitRequest = {
