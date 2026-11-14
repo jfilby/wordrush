@@ -214,20 +214,24 @@ export const useGame = () => {
     });
   }, []);
 
-  const toggleDirection = useCallback(() => {
-    setState((prev) => {
-      if (!prev.cursor || prev.completion) return prev;
-      const entries = index.entries.get(cellKey(prev.cursor));
-      if (!entries?.across || !entries.down) return prev;
-      return {
-        ...prev,
-        cursor: {
-          ...prev.cursor,
-          direction: prev.cursor.direction === 'across' ? 'down' : 'across',
-        },
-      };
-    });
-  }, [index]);
+  const toggleDirection = useCallback(
+    (pos?: CellPos) => {
+      setState((prev) => {
+        const target = pos ?? prev.cursor;
+        if (!target || prev.completion) return prev;
+        const entries = index.entries.get(cellKey(target));
+        if (!entries?.across || !entries.down) return prev;
+        const direction: Direction =
+          prev.cursor?.direction === 'across' ? 'down' : 'across';
+        return {
+          ...prev,
+          cursor: { ...target, direction },
+          notice: null,
+        };
+      });
+    },
+    [index]
+  );
 
   const writeLetter = useCallback(
     (letter: string) => {

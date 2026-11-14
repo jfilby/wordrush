@@ -1,6 +1,6 @@
 import './index.css';
 
-import { StrictMode, useRef } from 'react';
+import { StrictMode, useCallback, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CellPos, EntryView } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
@@ -10,11 +10,41 @@ import { Leaderboard } from './components/Leaderboard';
 import { useGame } from './hooks/useGame';
 import { formatTime } from './lib/format';
 
+/** Keys typed outside the crossword's hidden input must not be eaten. */
+const isTextTarget = (
+  target: EventTarget | null,
+  input: HTMLInputElement | null
+): boolean => {
+  if (!(target instanceof HTMLElement) || target === input) return false;
+  if (target.isContentEditable) return true;
+  return /^(input|textarea|select)$/i.test(target.tagName);
+};
+
 export const App = () => {
   const game = useGame();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const focusInput = () => inputRef.current?.focus();
+  const focusInput = useCallback(() => {
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  // Claim keyboard focus once the board renders.
+  useEffect(() => {
+    if (game.status === 'ready') focusInput();
+  }, [game.status, focusInput]);
+
+  // Window-level so typing works even if the hidden input lost focus.
+  const { handleKey } = game;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTextTarget(event.target, inputRef.current)) return;
+      if (handleKey(event.key, event.shiftKey)) event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleKey]);
 
   if (game.status === 'loading') {
     return (
@@ -86,11 +116,6 @@ export const App = () => {
           autoCorrect="off"
           spellCheck={false}
           className="pointer-events-none absolute h-px w-px border-0 bg-transparent p-0 opacity-0 outline-none"
-          onKeyDown={(event) => {
-            if (game.handleKey(event.key, event.shiftKey)) {
-              event.preventDefault();
-            }
-          }}
           onChange={(event) => {
             const value = event.currentTarget.value;
             event.currentTarget.value = '';
@@ -135,6 +160,7 @@ export const App = () => {
               activeCells={activeCells}
               disabled={game.completion !== null}
               onSelectCell={selectCell}
+              onToggleDirection={game.toggleDirection}
             />
             {!game.completion && (
               <div className="flex items-center gap-3">
@@ -149,7 +175,7 @@ export const App = () => {
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   {game.canSubmit
                     ? 'Grid filled. Submit when ready.'
-                    : 'Type letters; Tab moves between clues.'}
+                    : 'Type letters; double-click a square to flip direction.'}
                 </p>
               </div>
             )}
