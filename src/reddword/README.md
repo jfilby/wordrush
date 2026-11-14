@@ -1,27 +1,68 @@
-## Devvit React Starter
+# Reddword
 
-A starter to build web applications on Reddit's developer platform
+A competitive daily crossword for Reddit, built with
+[Devvit Web](https://developers.reddit.com/docs) and React.
 
-- [Devvit](https://developers.reddit.com/): A way to build and deploy immersive games on Reddit
-- [Vite](https://vite.dev/): For compiling the webView
-- [React](https://react.dev/): For UI
-- [Hono](https://hono.dev/): For backend logic
-- [Tailwind](https://tailwindcss.com/): For styles
-- [TypeScript](https://www.typescriptlang.org/): For type safety
+Solves are timed on the server: the clock starts when a player opens the
+puzzle and stops when a correct grid is submitted. Fastest solvers appear on
+the post's leaderboard.
 
-## Getting Started
+## Features
 
-> Make sure you have Node 22 downloaded on your machine before running!
+- Inline splash entry point with an expanded, playable game view.
+- Five-by-five crossword with clue lists, keyboard/touch entry, and progress
+  that survives refreshes.
+- Server-side answer checking; the browser never receives the solution.
+- Per-post leaderboard stored in Devvit Redis.
+- Daily puzzle rotation by UTC date.
 
-1. Run `npm create devvit@latest --template=react`
-2. Go through the installation wizard. You will need to create a Reddit account and connect it to Reddit developers
-3. Copy the command on the success page into your terminal
+## Getting started
+
+Requires Node.js 24 and a Reddit account linked to the developer platform.
+
+```bash
+npm install
+npm run login   # once
+npm run dev
+```
+
+Then use the subreddit menu item **Create a new post** to publish a puzzle.
 
 ## Commands
 
-- `npm run dev`: Starts a development server where you can develop your application live on Reddit.
-- `npm run build`: Builds your client and server projects
-- `npm run deploy`: Uploads a new version of your app
-- `npm run launch`: Publishes your app for review
-- `npm run login`: Logs your CLI into Reddit
-- `npm run type-check`: Type checks, lints, and prettifies your app
+| Command             | Purpose                                  |
+| ------------------- | ---------------------------------------- |
+| `npm run dev`       | Build in watch mode and playtest on Reddit |
+| `npm run build`     | Build client and server bundles          |
+| `npm run test:types`| Type-check all projects                  |
+| `npm run test:unit` | Run Vitest unit tests                    |
+| `npm run lint`      | ESLint                                   |
+| `npm run deploy`    | Test, build, and upload a new version    |
+
+## Architecture
+
+- `src/shared/` — pure crossword engine (`crossword.ts`) and API types.
+  Builds the grid, numbers entries, validates stored grids, and checks
+  solutions. Unit tested.
+- `src/server/` — Hono routes, Redis-backed game state, and the puzzle
+  registry. Seed puzzles live in `src/server/data/puzzles.ts`.
+- `src/client/` — splash and game React entry points, the grid, clue lists,
+  leaderboard, and the `useGame` state hook.
+
+### Data
+
+Invalid posts fall back to the current daily puzzle.
+
+- Post data: `{ "puzzleId": "small-talk" }`.
+- Redis keys, namespaced per post:
+  - `reddword:<postId>:attempt:<userId>` — hash with `letters`, `startedAt`,
+    `elapsedMs`, `completedAt`.
+  - `reddword:<postId>:scores` — sorted set of `userId` by elapsed ms.
+  - `reddword:<postId>:names` — hash of `userId` to username.
+
+### Adding puzzles
+
+Append a `PuzzleSpec` to `src/server/data/puzzles.ts`. Rows use `A`–`Z` for
+letters and `#` for blocks; clue keys must match the numbers the engine
+derives (reading order, across before down for a shared cell). Mistyped
+puzzles fail at server startup, and `puzzles.test.ts` validates the set.

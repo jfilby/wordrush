@@ -1,72 +1,169 @@
 import './index.css';
 
-import { StrictMode } from 'react';
+import { StrictMode, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { navigateTo } from '@devvit/web/client';
-import { useCounter } from './hooks/useCounter';
+import type { CellPos, EntryView } from '../shared/crossword';
+import { cellKey } from '../shared/crossword';
+import { ClueBar, ClueLists } from './components/Clues';
+import { CrosswordGrid } from './components/CrosswordGrid';
+import { Leaderboard } from './components/Leaderboard';
+import { useGame } from './hooks/useGame';
+import { formatTime } from './lib/format';
 
 export const App = () => {
-  const { count, username, loading, increment, decrement } = useCounter();
+  const game = useGame();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const focusInput = () => inputRef.current?.focus();
+
+  if (game.status === 'loading') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-neutral-50 text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
+        Loading the crossword…
+      </div>
+    );
+  }
+
+  if (game.status === 'error' || !game.puzzle) {
+    return (
+      <div
+        role="alert"
+        className="flex min-h-screen items-center justify-center bg-neutral-50 p-6 text-center text-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
+      >
+        {game.error ?? 'Something went wrong.'}
+      </div>
+    );
+  }
+
+  const puzzle = game.puzzle;
+  const activeCells = new Set(
+    (game.currentEntry?.cells ?? []).map((cell) => cellKey(cell))
+  );
+
+  const selectCell = (pos: CellPos) => {
+    game.selectCell(pos);
+    focusInput();
+  };
+
+  const selectEntry = (entry: EntryView) => {
+    game.selectEntry(entry);
+    focusInput();
+  };
+
+  const stepEntry = (offset: number) => {
+    game.nextEntry(offset);
+    focusInput();
+  };
+
   return (
-    <div className="flex relative flex-col justify-center items-center min-h-screen gap-4 bg-white dark:bg-gray-900">
-      <img
-        className="object-contain w-1/2 max-w-[250px] mx-auto"
-        src="/snoo.png"
-        alt="Snoo"
-      />
-      <div className="flex flex-col items-center gap-2">
-        <h1 className="text-2xl font-bold text-center text-gray-900 dark:text-gray-100">
-          {username ? `Hey ${username} 👋` : ''}
-        </h1>
-        <p className="text-base text-center text-gray-600 dark:text-gray-300">
-          Edit{' '}
-          <span className="bg-[#e5ebee] dark:bg-gray-700 px-1 py-0.5 rounded">
-            src/client/game.tsx
-          </span>{' '}
-          to get started.
-        </p>
-      </div>
-      <div className="flex items-center justify-center mt-5">
-        <button
-          className="flex items-center justify-center bg-[#d93900] dark:bg-orange-600 text-white w-14 h-14 text-[2.5em] rounded-full cursor-pointer font-mono leading-none transition-colors hover:bg-[#c23300] dark:hover:bg-orange-700"
-          onClick={decrement}
-          disabled={loading}
-        >
-          -
-        </button>
-        <span className="text-[1.8em] font-medium mx-5 min-w-[50px] text-center leading-none text-gray-900 dark:text-white">
-          {loading ? '...' : count}
-        </span>
-        <button
-          className="flex items-center justify-center bg-[#d93900] dark:bg-orange-600 text-white w-14 h-14 text-[2.5em] rounded-full cursor-pointer font-mono leading-none transition-colors hover:bg-[#c23300] dark:hover:bg-orange-700"
-          onClick={increment}
-          disabled={loading}
-        >
-          +
-        </button>
-      </div>
-      <footer className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-3 text-[0.8em] text-gray-600 dark:text-gray-400">
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://developers.reddit.com/docs')}
-        >
-          Docs
-        </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://www.reddit.com/r/Devvit')}
-        >
-          r/Devvit
-        </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://discord.com/invite/R7yu2wh9Qz')}
-        >
-          Discord
-        </button>
-      </footer>
+    <div className="min-h-screen bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      <main className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
+        <header className="flex items-start justify-between gap-4 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#d93900]">
+              Reddword
+            </p>
+            <h1 className="text-xl font-black leading-tight">{puzzle.title}</h1>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              by {puzzle.author}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="font-mono text-2xl tabular-nums">
+              {formatTime(game.elapsedMs)}
+            </p>
+            <p className="max-w-[10rem] truncate text-xs text-neutral-500 dark:text-neutral-400">
+              u/{game.username || 'anonymous'}
+            </p>
+          </div>
+        </header>
+
+        <input
+          ref={inputRef}
+          aria-label="Crossword keyboard input"
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          className="pointer-events-none absolute h-px w-px border-0 bg-transparent p-0 opacity-0 outline-none"
+          onKeyDown={(event) => {
+            if (game.handleKey(event.key, event.shiftKey)) {
+              event.preventDefault();
+            }
+          }}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            event.currentTarget.value = '';
+            const found = value.toUpperCase().match(/[A-Z]/g);
+            if (found) {
+              for (const letter of found) game.writeLetter(letter);
+            }
+          }}
+        />
+
+        {game.completion && (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
+          >
+            Solved in {formatTime(game.completion.elapsedMs)}
+            {game.completion.rank !== null &&
+              ` · rank #${game.completion.rank}`}
+          </div>
+        )}
+
+        {game.notice && (
+          <p
+            role="alert"
+            className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-100"
+          >
+            {game.notice}
+          </p>
+        )}
+
+        <div className="flex flex-col gap-6 md:flex-row md:items-start">
+          <div className="flex w-full flex-col gap-3 md:w-[min(48%,420px)]">
+            <ClueBar
+              entry={game.currentEntry}
+              onPrevious={() => stepEntry(-1)}
+              onNext={() => stepEntry(1)}
+            />
+            <CrosswordGrid
+              puzzle={puzzle}
+              letters={game.letters}
+              cursor={game.cursor}
+              activeCells={activeCells}
+              disabled={game.completion !== null}
+              onSelectCell={selectCell}
+            />
+            {!game.completion && (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void game.submit()}
+                  disabled={!game.canSubmit}
+                  className="rounded-full bg-[#d93900] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#b32e00] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {game.submitting ? 'Checking…' : 'Submit'}
+                </button>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {game.canSubmit
+                    ? 'Grid filled. Submit when ready.'
+                    : 'Type letters; Tab moves between clues.'}
+                </p>
+              </div>
+            )}
+          </div>
+          <div className="flex w-full flex-1 flex-col gap-4">
+            <ClueLists
+              entries={puzzle.entries}
+              activeKey={game.currentEntry?.key ?? null}
+              onSelect={selectEntry}
+            />
+            <Leaderboard rows={game.leaderboard} />
+          </div>
+        </div>
+      </main>
     </div>
   );
 };

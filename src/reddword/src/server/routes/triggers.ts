@@ -2,12 +2,13 @@ import { Hono } from 'hono';
 import type { OnAppInstallRequest, TriggerResponse } from '@devvit/web/shared';
 import { context } from '@devvit/web/server';
 import { createPost } from '../core/post';
+import { dailyPuzzle } from '../core/puzzles';
 
 export const triggers = new Hono();
 
 triggers.post('/on-app-install', async (c) => {
   try {
-    const post = await createPost();
+    const post = await createPost(dailyPuzzle(new Date()));
     const input = await c.req.json<OnAppInstallRequest>();
 
     return c.json<TriggerResponse>(
