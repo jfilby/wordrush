@@ -32,6 +32,9 @@ type State = {
   /** Cell key to the rack tile that filled it, for stable drag ids. */
   placements: Record<string, string>;
   turn: number;
+  score: number;
+  /** Points earned and letters reclaimed by the last turn, if any. */
+  lastTurn: { delta: number; returned: number } | null;
   cursor: Cursor | null;
   startedAt: number;
   username: string;
@@ -51,6 +54,8 @@ const initialState: State = {
   rack: [],
   placements: {},
   turn: 1,
+  score: 0,
+  lastTurn: null,
   cursor: null,
   startedAt: 0,
   username: '',
@@ -117,6 +122,19 @@ const isFilled = (
 const rackSnapshot = (rack: readonly RackTile[]): string =>
   rack.map((tile) => `${tile.id}:${tile.letter}`).join(',');
 
+/** Drops drag ids for cells that a turn judgment has cleared. */
+const prunePlacements = (
+  placements: Readonly<Record<string, string>>,
+  letters: readonly string[]
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(placements).filter(([key]) => {
+      const [row, col] = key.split(':').map(Number);
+      const char = letters[row ?? -1]?.[col ?? -1] ?? EMPTY;
+      return char !== EMPTY && char !== BLOCK;
+    })
+  );
+
 const stateFromGame = (data: GameResponse): State => ({
   status: 'ready',
   error: null,
@@ -125,6 +143,8 @@ const stateFromGame = (data: GameResponse): State => ({
   rack: data.rack,
   placements: {},
   turn: data.turn,
+  score: data.score,
+  lastTurn: null,
   cursor: firstCursor(data.puzzle),
   startedAt: data.startedAt,
   username: data.username,
@@ -320,10 +340,17 @@ export const useGame = () => {
       });
       const data: EndTurnResponse | ErrorResponse = await response.json();
       if (data.type === 'turn') {
+        savedRef.current = `${data.letters.join('/')}|${rackSnapshot(
+          data.rack
+        )}`;
         setState((prev) => ({
           ...prev,
+          letters: data.letters,
           rack: data.rack,
+          placements: prunePlacements(prev.placements, data.letters),
           turn: data.turn,
+          score: data.score,
+          lastTurn: { delta: data.delta, returned: data.returned },
           endingTurn: false,
         }));
       } else {

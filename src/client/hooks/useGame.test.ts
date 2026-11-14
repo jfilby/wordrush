@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { act, createElement, useEffect } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GameResponse, RackTile } from '../../shared/api';
+import type { CellPos } from '../../shared/crossword';
+import {
+  buildCrossword,
+  toPuzzleView,
+  type PuzzleSpec,
+} from '../../shared/crossword';
+import { useGame } from './useGame';
+
+const spec: PuzzleSpec = {
+  id: 'test',
+  title: 'Test',
+  author: 'Test',
+  rows: ['CAT', 'ARE', 'TEA'],
+  clues: {
+    across: { 1: 'Feline', 4: 'Exist', 5: 'Brewed drink' },
+    down: { 1: 'Feline', 2: 'Exist', 3: 'Brewed drink' },
+  },
+};
+const crossword = buildCrossword(spec);
+
+const makeRack = (): RackTile[] =>
+  ['C', 'A', 'T', 'R', 'E'].map((letter, index) => ({
+    id: `tile-${index}`,
+    letter,
+  }));
+
+const json = (body: unknown): Response =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+/** The parts of the hook this test drives. */
+type GameView = {
+  status: 'loading' | 'ready' | 'error';
+  letters: string[];
+  score: number;
+  placeTile: (tileId: string, pos: CellPos) => void;
+  endTurn: () => Promise<void>;
+};
+
+let game: GameView | null = null;
+
+const Probe = () => {
+  const current = useGame();
+  useEffect(() => {
+    game = current;
+  });
+  return null;
+};
+
+describe('useGame', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let turns: { letters: string[]; rack: RackTile[] }[];
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    turns = [];
+
+    const loaded: GameResponse = {
+      type: 'game',
+      puzzle: toPuzzleView(crossword),
+      letters: ['...', '...', '...'],
+      rack: makeRack(),
+      turn: 1,
+      score: 0,
+      startedAt: Date.now(),
+      username: 'tester',
+      completion: null,
+      leaderboard: [],
+    };
+
+    let turn = 1;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/api/game')) return json(loaded);
+        if (url.endsWith('/api/game/letters')) return json({ type: 'saved' });
+        if (url.endsWith('/api/game/turn')) {
+          const body = JSON.parse(String(init?.body)) as {
+            letters: string[];
+            rack: RackTile[];
+          };
+          turns.push(body);
+          turn += 1;
+          return json({
+            type: 'turn',
+            letters: body.letters,
+            rack: body.rack,
+            turn,
+            score: turn - 1,
+            delta: 1,
+            returned: 0,
+          });
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      })
+    );
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    game = null;
+  });
+
+  /** Drains the load promises without waiting on the clock. */
+  const settle = async (): Promise<void> => {
+    for (let step = 0; step < 10; step += 1) {
+      if (game?.status === 'ready') return;
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+  };
+
+  it('adds every turn to the score shown to the player', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    expect(game?.status).toBe('ready');
+
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    await act(async () => {
+      await game?.endTurn();
+    });
+    expect(game?.score).toBe(1);
+    expect(game?.letters[0]?.[0]).toBe('C');
+
+    act(() => game?.placeTile('tile-1', { row: 0, col: 1 }));
+    await act(async () => {
+      await game?.endTurn();
+    });
+    expect(game?.score).toBe(2);
+    expect(turns[1]?.letters).toEqual(['CA.', '...', '...']);
+  });
+});

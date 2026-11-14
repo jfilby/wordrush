@@ -5,6 +5,7 @@ import {
   emptyGrid,
   isSolved,
   isValidGrid,
+  correctCells,
   neededLetters,
   nextEmptyInEntry,
   stepInEntry,
@@ -97,6 +98,14 @@ describe('grid helpers', () => {
     expect(wrongCells(crossword, ['CAT', 'ARE', 'TE.'])).toEqual([
       { row: 2, col: 2 },
     ]);
+  });
+
+  it('counts only the letters that match the solution', () => {
+    expect(correctCells(crossword, ['...', '...', '...'])).toBe(0);
+    expect(correctCells(crossword, ['C..', '...', '...'])).toBe(1);
+    expect(correctCells(crossword, ['CAT', 'ARE', 'TEA'])).toBe(9);
+    expect(correctCells(crossword, ['CAT', 'ARE', 'TEZ'])).toBe(8);
+    expect(correctCells(crossword, ['CA.', 'R..', '..X'])).toBe(2);
   });
 
   it('steps inside an entry and stops at the end', () => {

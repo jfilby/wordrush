@@ -5,7 +5,11 @@ import type {
   SaveLettersResponse,
   SubmitResponse,
 } from '../../shared/api';
-import { buildCrossword } from '../../shared/crossword';
+import {
+  EMPTY,
+  buildCrossword,
+  type CellPos,
+} from '../../shared/crossword';
 import { PUZZLES } from '../data/puzzles';
 
 const mock = vi.hoisted(() => {
@@ -134,6 +138,16 @@ const signIn = (userId: string, username: string) => {
   mock.context.username = username;
 };
 
+const setChar = (letters: string[], pos: CellPos, char: string): string[] =>
+  letters.map((row, index) =>
+    index === pos.row
+      ? row.slice(0, pos.col) + char + row.slice(pos.col + 1)
+      : row
+  );
+
+const answerAt = (pos: CellPos): string =>
+  puzzle.solution[pos.row]?.[pos.col] ?? 'A';
+
 beforeEach(() => {
   mock.hashes.clear();
   mock.zsets.clear();
@@ -212,6 +226,142 @@ describe('game API', () => {
     const reloaded = await getGame();
     expect(reloaded.turn).toBe(2);
     expect(reloaded.rack).toEqual(ended.rack);
+  });
+
+  it('judges each turn and keeps a running score', async () => {
+    const game = await getGame();
+    const whites = puzzle.cells.filter((cell) => !cell.block);
+    const [first, second, third] = whites;
+    if (!first || !second || !third) throw new Error('puzzle too small');
+
+    // Two correct letters, autosaved before the turn ends.
+    const placed = setChar(
+      setChar(game.letters, first, answerAt(first)),
+      second,
+      answerAt(second)
+    );
+    await postJson<SaveLettersResponse>('/game/letters', {
+      letters: placed,
+      rack: game.rack,
+    });
+
+    const judged = await postJson<EndTurnResponse>('/game/turn', {
+      letters: placed,
+      rack: game.rack,
+    });
+    expect(judged).toMatchObject({
+      letters: placed,
+      turn: 2,
+      score: 2,
+      delta: 2,
+      returned: 0,
+    });
+
+    // One wrong letter on the next turn goes back into the rack.
+    const answer = answerAt(third);
+    const wrongLetter = answer === 'Z' ? 'Y' : 'Z';
+    const wrong = setChar(placed, third, wrongLetter);
+    const scored = await postJson<EndTurnResponse>('/game/turn', {
+      letters: wrong,
+      rack: [],
+    });
+    expect(scored).toMatchObject({ turn: 3, score: 1, delta: -1, returned: 1 });
+    expect(scored.letters[third.row]?.[third.col]).toBe(EMPTY);
+    expect(scored.rack.map((tile) => tile.letter)).toContain(wrongLetter);
+    expect(scored.rack).toHaveLength(5);
+    expect(new Set(scored.rack.map((tile) => tile.id)).size).toBe(5);
+
+    // Re-ending a turn without new letters earns nothing.
+    const again = await postJson<EndTurnResponse>('/game/turn', {
+      letters: scored.letters,
+      rack: scored.rack,
+    });
+    expect(again).toMatchObject({ turn: 4, score: 1, delta: 0, returned: 0 });
+
+    const reloaded = await getGame();
+    expect(reloaded.score).toBe(1);
+    expect(reloaded.letters).toEqual(scored.letters);
+
+    const restarted = await postJson<GameResponse>('/game/restart', {});
+    expect(restarted.score).toBe(0);
+  });
+
+  it('takes wrong letters off the board and back into the rack', async () => {
+    const game = await getGame();
+    const whites = puzzle.cells.filter((cell) => !cell.block);
+    const [first, second, third] = whites;
+    if (!first || !second || !third) throw new Error('puzzle too small');
+
+    // Two wrong letters and one correct letter in the same turn.
+    const played = setChar(
+      setChar(setChar(game.letters, first, 'Z'), second, 'Z'),
+      third,
+      answerAt(third)
+    );
+
+    const judged = await postJson<EndTurnResponse>('/game/turn', {
+      letters: played,
+      rack: [],
+    });
+
+    expect(judged).toMatchObject({ returned: 2, delta: -1, score: -1 });
+    expect(judged.letters[first.row]?.[first.col]).toBe(EMPTY);
+    expect(judged.letters[second.row]?.[second.col]).toBe(EMPTY);
+    expect(judged.letters[third.row]?.[third.col]).toBe(answerAt(third));
+    expect(judged.rack.filter((tile) => tile.letter === 'Z')).toHaveLength(2);
+    expect(judged.rack).toHaveLength(5);
+    expect(new Set(judged.rack.map((tile) => tile.id)).size).toBe(5);
+
+    const reloaded = await getGame();
+    expect(reloaded.letters).toEqual(judged.letters);
+    expect(reloaded.rack).toEqual(judged.rack);
+    expect(reloaded.score).toBe(-1);
+  });
+
+  it('clears wrong letters that were saved on the board earlier', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+
+    // A wrong letter that was already saved on the board.
+    const saved = setChar(game.letters, white, 'Z');
+    const attempt = mock.hashes.get('reddword:t3_test:attempt:u1');
+    if (!attempt) throw new Error('attempt missing');
+    attempt.set('letters', JSON.stringify(saved));
+
+    const judged = await postJson<EndTurnResponse>('/game/turn', {
+      letters: saved,
+      rack: [],
+    });
+
+    expect(judged).toMatchObject({ delta: -1, returned: 1, score: -1 });
+    expect(judged.letters[white.row]?.[white.col]).toBe(EMPTY);
+    expect(judged.rack.map((tile) => tile.letter)).toContain('Z');
+  });
+
+  it('keeps the score in step with the board, not stored totals', async () => {
+    const game = await getGame();
+    const whites = puzzle.cells.filter((cell) => !cell.block);
+    const [first, second] = whites;
+    if (!first || !second) throw new Error('puzzle too small');
+
+    const placed = setChar(
+      setChar(game.letters, first, answerAt(first)),
+      second,
+      answerAt(second)
+    );
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: placed,
+      rack: game.rack,
+    });
+    expect(ended.score).toBe(2);
+
+    // A stale stored total must not win over the letters on the board.
+    const attempt = mock.hashes.get('reddword:t3_test:attempt:u1');
+    if (!attempt) throw new Error('attempt missing');
+    attempt.set('score', '0');
+
+    expect((await getGame()).score).toBe(2);
   });
 
   it('draws the next rack from letters still needed', async () => {

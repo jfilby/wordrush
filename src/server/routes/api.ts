@@ -80,6 +80,7 @@ const gamePayload = async (
     letters: attempt.letters,
     rack: attempt.rack,
     turn: attempt.turn,
+    score: attempt.score,
     startedAt: attempt.startedAt,
     username,
     completion:
@@ -190,8 +191,12 @@ api.post('/game/turn', async (c) => {
   }
   return c.json<EndTurnResponse>({
     type: 'turn',
+    letters: result.letters,
     rack: result.rack,
     turn: result.turn,
+    score: result.score,
+    delta: result.delta,
+    returned: result.returned,
   });
 });
 

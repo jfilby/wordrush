@@ -46,6 +46,8 @@ export type GameResponse = {
   rack: RackTile[];
   /** Starts at 1 and increments whenever a turn ends. */
   turn: number;
+  /** Cumulative score: +1 per correct letter, -1 per wrong one. */
+  score: number;
   /** Server timestamp when this attempt opened. */
   startedAt: number;
   username: string;
@@ -69,8 +71,16 @@ export type EndTurnRequest = {
 
 export type EndTurnResponse = {
   type: 'turn';
+  /** Board after wrong letters were pulled back into the rack. */
+  letters: string[];
   rack: RackTile[];
   turn: number;
+  /** Cumulative score after judging this turn's letters. */
+  score: number;
+  /** Points earned this turn, from -N to +N. */
+  delta: number;
+  /** How many wrong letters went back to the rack. */
+  returned: number;
 };
 
 export type SubmitRequest = {

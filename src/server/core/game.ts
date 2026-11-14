@@ -1,7 +1,9 @@
 import { redis } from '@devvit/web/server';
 import { isRack, type LeaderboardRow, type RackTile } from '../../shared/api';
 import {
+  EMPTY,
   RACK_SIZE,
+  correctCells,
   drawRack,
   emptyGrid,
   isLetterGrid,
@@ -19,8 +21,18 @@ export type Attempt = {
   letters: string[];
   rack: RackTile[];
   turn: number;
+  score: number;
   startedAt: number;
   elapsedMs: number | null;
+};
+
+export type TurnResult = {
+  letters: string[];
+  rack: RackTile[];
+  turn: number;
+  score: number;
+  delta: number;
+  returned: number;
 };
 
 let tileSequence = 0;
@@ -66,6 +78,20 @@ const positiveNumber = (raw: string | undefined): number | null => {
   return Number.isFinite(value) && value > 0 ? value : null;
 };
 
+/** Scores can be negative, so any stored integer is valid. */
+const scoreNumber = (raw: string | undefined): number => {
+  const value = Number(raw);
+  return raw !== undefined && Number.isInteger(value) ? value : 0;
+};
+
+/** Wrong placements are counted in the score, so they must persist. */
+const missesNumber = (raw: string | undefined): number => {
+  const value = Number(raw);
+  return raw !== undefined && Number.isInteger(value) && value >= 0
+    ? value
+    : 0;
+};
+
 const parseRack = (raw: string | undefined): RackTile[] | null => {
   if (raw === undefined) return null;
   try {
@@ -88,6 +114,7 @@ export const loadAttempt = async (
   const turn = positiveNumber(stored.turn) ?? 1;
   const elapsedMs = positiveNumber(stored.elapsedMs);
   const letters = parseLetters(stored.letters, puzzle);
+  const score = correctCells(puzzle, letters) - missesNumber(stored.misses);
   const storedRack = parseRack(stored.rack);
   const rack = storedRack ?? drawRack(puzzle, letters, RACK_SIZE).map(makeTile);
 
@@ -98,14 +125,20 @@ export const loadAttempt = async (
       letters: JSON.stringify(letters),
       rack: JSON.stringify(rack),
       turn: String(turn),
+      misses: String(missesNumber(stored.misses)),
+      score: String(score),
     });
-    return { letters, rack, turn, startedAt: now, elapsedMs };
+    return { letters, rack, turn, score, startedAt: now, elapsedMs };
   }
 
   if (storedRack === null) {
     await redis.hSet(key, { rack: JSON.stringify(rack) });
   }
-  return { letters, rack, turn, startedAt, elapsedMs };
+  // Keep the stored total aligned with the board so turn deltas stay honest.
+  if (scoreNumber(stored.score) !== score) {
+    await redis.hSet(key, { score: String(score) });
+  }
+  return { letters, rack, turn, score, startedAt, elapsedMs };
 };
 
 export const saveState = async (
@@ -123,14 +156,43 @@ export const saveState = async (
   });
 };
 
-/** Saves the board and tops the rack back up to five letters. */
+/**
+ * Takes every wrong letter off the board and returns its tile to the rack.
+ * Runs over the whole board, so wrong letters saved before this turn ends
+ * are recovered too, not only the letters judged this turn.
+ */
+const reclaimWrongLetters = (
+  puzzle: Crossword,
+  letters: LetterGrid
+): { letters: string[]; returned: RackTile[] } => {
+  const returned: RackTile[] = [];
+  const cleared = letters.map((line, row) =>
+    line
+      .split('')
+      .map((char, col) => {
+        if (!/[A-Z]/.test(char)) return char;
+        if (puzzle.solution[row]?.[col] === char) return char;
+        returned.push(makeTile(char));
+        return EMPTY;
+      })
+      .join('')
+  );
+  return { letters: cleared, returned };
+};
+
+/**
+ * Judges the board: wrong letters come off it and go back into the rack, then
+ * the rack tops up to five letters. The score is derived from the board
+ * (+1 per correct letter) minus every wrong letter ever placed, so it cannot
+ * drift from what the player sees.
+ */
 export const endTurn = async (params: {
   postId: string;
   userId: string;
   puzzle: Crossword;
   letters: LetterGrid;
   rack: readonly RackTile[];
-}): Promise<{ rack: RackTile[]; turn: number } | null> => {
+}): Promise<TurnResult | null> => {
   const { postId, userId, puzzle, letters, rack } = params;
   const key = attemptKey(postId, userId);
   const completed = await redis.hGet(key, 'elapsedMs');
@@ -138,15 +200,29 @@ export const endTurn = async (params: {
 
   const stored = await redis.hGetAll(key);
   const turn = (positiveNumber(stored.turn) ?? 1) + 1;
-  const room = Math.max(0, RACK_SIZE - rack.length);
-  const refill = drawRack(puzzle, letters, room).map(makeTile);
-  const nextRack = [...rack, ...refill];
+  const board = reclaimWrongLetters(puzzle, letters);
+  const misses = missesNumber(stored.misses) + board.returned.length;
+  const score = correctCells(puzzle, board.letters) - misses;
+  const delta = score - scoreNumber(stored.score);
+  const held = rack.length + board.returned.length;
+  const room = Math.max(0, RACK_SIZE - held);
+  const refill = drawRack(puzzle, board.letters, room).map(makeTile);
+  const nextRack = [...rack, ...board.returned, ...refill].slice(0, RACK_SIZE);
   await redis.hSet(key, {
-    letters: JSON.stringify(letters),
+    letters: JSON.stringify(board.letters),
     rack: JSON.stringify(nextRack),
     turn: String(turn),
+    misses: String(misses),
+    score: String(score),
   });
-  return { rack: nextRack, turn };
+  return {
+    letters: board.letters,
+    rack: nextRack,
+    turn,
+    score,
+    delta,
+    returned: board.returned.length,
+  };
 };
 
 export const restartAttempt = async (

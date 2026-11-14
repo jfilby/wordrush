@@ -241,6 +241,25 @@ export const wrongCells = (
   return wrong;
 };
 
+/** White cells already holding their solution letter. */
+export const correctCells = (
+  crossword: Crossword,
+  letters: LetterGrid
+): number => {
+  let correct = 0;
+  for (let row = 0; row < crossword.size; row += 1) {
+    const answer = crossword.solution[row] ?? '';
+    const guess = letters[row] ?? '';
+    for (let col = 0; col < crossword.size; col += 1) {
+      const letter = answer[col];
+      if (letter !== undefined && letter !== BLOCK && guess[col] === letter) {
+        correct += 1;
+      }
+    }
+  }
+  return correct;
+};
+
 /** Solution letters for white cells that are still empty or wrong. */
 export const neededLetters = (
   crossword: Crossword,

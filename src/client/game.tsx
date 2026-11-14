@@ -72,6 +72,9 @@ export const App = () => {
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
               Turn {game.turn}
             </p>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              Score {game.score}
+            </p>
             <p className="max-w-[10rem] truncate text-xs text-neutral-500 dark:text-neutral-400">
               u/{game.username || 'anonymous'}
             </p>
@@ -147,6 +150,19 @@ export const App = () => {
                   {game.restarting ? 'Restarting…' : 'Restart'}
                 </button>
               </div>
+              {!game.completion && game.lastTurn !== null && (
+                <p
+                  role="status"
+                  className="text-xs font-semibold text-neutral-700 dark:text-neutral-300"
+                >
+                  Last turn judged: {game.lastTurn.delta > 0 ? '+' : ''}
+                  {game.lastTurn.delta}
+                  {game.lastTurn.returned > 0 &&
+                    ` · ${game.lastTurn.returned} ${
+                      game.lastTurn.returned === 1 ? 'letter' : 'letters'
+                    } sent back`}
+                </p>
+              )}
               {!game.completion && (
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   Drag up to five letters into the grid. End your turn to draw a
