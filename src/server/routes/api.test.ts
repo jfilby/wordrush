@@ -50,6 +50,9 @@ const mock = vi.hoisted(() => {
       }
       return Object.keys(values).length;
     },
+    del: async (...keys: string[]): Promise<void> => {
+      for (const key of keys) hashes.delete(key);
+    },
     hMGet: async (key: string, fields: string[]): Promise<(string | null)[]> =>
       fields.map((field) => hashOf(key).get(field) ?? null),
     zAdd: async (
@@ -221,6 +224,28 @@ describe('game API', () => {
     });
 
     expect(ended.rack.map((tile) => tile.letter)).toEqual(['B']);
+  });
+
+  it('restarts an attempt without clearing leaderboard scores', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+
+    const started = await getGame();
+    vi.advanceTimersByTime(5000);
+    await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+    expect((await getGame()).completion).not.toBeNull();
+
+    vi.advanceTimersByTime(1000);
+    const restarted = await postJson<GameResponse>('/game/restart', {});
+
+    expect(restarted.letters).toEqual(started.letters);
+    expect(restarted.rack).toHaveLength(5);
+    expect(restarted.turn).toBe(1);
+    expect(restarted.completion).toBeNull();
+    expect(restarted.startedAt).toBe(Date.now());
+    expect(restarted.leaderboard.map((row) => row.username)).toContain('alice');
   });
 
   it('checks answers on the server', async () => {

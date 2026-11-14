@@ -40,6 +40,7 @@ type State = {
   notice: string | null;
   submitting: boolean;
   endingTurn: boolean;
+  restarting: boolean;
 };
 
 const initialState: State = {
@@ -58,6 +59,7 @@ const initialState: State = {
   notice: null,
   submitting: false,
   endingTurn: false,
+  restarting: false,
 };
 
 const indexPuzzle = (puzzle: PuzzleView | null): PuzzleIndex => {
@@ -115,6 +117,25 @@ const isFilled = (
 const rackSnapshot = (rack: readonly RackTile[]): string =>
   rack.map((tile) => `${tile.id}:${tile.letter}`).join(',');
 
+const stateFromGame = (data: GameResponse): State => ({
+  status: 'ready',
+  error: null,
+  puzzle: data.puzzle,
+  letters: data.letters,
+  rack: data.rack,
+  placements: {},
+  turn: data.turn,
+  cursor: firstCursor(data.puzzle),
+  startedAt: data.startedAt,
+  username: data.username,
+  completion: data.completion,
+  leaderboard: data.leaderboard,
+  notice: null,
+  submitting: false,
+  endingTurn: false,
+  restarting: false,
+});
+
 export const useGame = () => {
   const [state, setState] = useState<State>(initialState);
   const savedRef = useRef<string>('');
@@ -136,23 +157,7 @@ export const useGame = () => {
         savedRef.current = `${data.letters.join('/')}|${rackSnapshot(
           data.rack
         )}`;
-        setState({
-          status: 'ready',
-          error: null,
-          puzzle: data.puzzle,
-          letters: data.letters,
-          rack: data.rack,
-          placements: {},
-          turn: data.turn,
-          cursor: firstCursor(data.puzzle),
-          startedAt: data.startedAt,
-          username: data.username,
-          completion: data.completion,
-          leaderboard: data.leaderboard,
-          notice: null,
-          submitting: false,
-          endingTurn: false,
-        });
+        setState(stateFromGame(data));
       } catch (error) {
         if (cancelled) return;
         console.error('Failed to load crossword', error);
@@ -344,6 +349,40 @@ export const useGame = () => {
     state.rack,
   ]);
 
+  const restart = useCallback(async () => {
+    if (
+      state.status !== 'ready' ||
+      state.restarting ||
+      state.submitting ||
+      state.endingTurn
+    ) {
+      return;
+    }
+    setState((prev) => ({ ...prev, restarting: true, notice: null }));
+    try {
+      const response = await fetch('/api/game/restart', { method: 'POST' });
+      const data: GameResponse | ErrorResponse = await response.json();
+      if (data.type !== 'game') {
+        setState((prev) => ({
+          ...prev,
+          restarting: false,
+          notice: data.message,
+        }));
+        return;
+      }
+      savedRef.current = `${data.letters.join('/')}|${rackSnapshot(data.rack)}`;
+      setNow(Date.now());
+      setState(stateFromGame(data));
+    } catch (error) {
+      console.error('Failed to restart crossword', error);
+      setState((prev) => ({
+        ...prev,
+        restarting: false,
+        notice: 'Could not restart. Try again.',
+      }));
+    }
+  }, [state.status, state.restarting, state.submitting, state.endingTurn]);
+
   const submit = useCallback(async () => {
     if (!state.puzzle || state.completion || state.submitting) return;
     if (!isFilled(state.puzzle, state.letters)) {
@@ -419,12 +458,18 @@ export const useGame = () => {
       !state.completion &&
       !state.submitting &&
       !state.endingTurn,
+    canRestart:
+      state.status === 'ready' &&
+      !state.restarting &&
+      !state.submitting &&
+      !state.endingTurn,
     selectCell,
     selectEntry,
     nextEntry,
     toggleDirection,
     placeTile,
     endTurn,
+    restart,
     submit,
   };
 };

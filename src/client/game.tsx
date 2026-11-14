@@ -116,32 +116,44 @@ export const App = () => {
               onSelectCell={selectCell}
               onPlaceTile={game.placeTile}
             />
-            {!game.completion && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void game.submit()}
-                    disabled={!game.canSubmit}
-                    className="rounded-full bg-[#d93900] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#b32e00] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {game.submitting ? 'Checking…' : 'Submit'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void game.endTurn()}
-                    disabled={!game.canEndTurn}
-                    className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-800 transition-colors hover:border-neutral-400 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-100 dark:hover:border-neutral-500"
-                  >
-                    {game.endingTurn ? 'Refilling…' : 'End turn'}
-                  </button>
-                </div>
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                {!game.completion && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void game.submit()}
+                      disabled={!game.canSubmit}
+                      className="rounded-full bg-[#d93900] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#b32e00] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {game.submitting ? 'Checking…' : 'Submit'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void game.endTurn()}
+                      disabled={!game.canEndTurn}
+                      className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-800 transition-colors hover:border-neutral-400 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-100 dark:hover:border-neutral-500"
+                    >
+                      {game.endingTurn ? 'Refilling…' : 'End turn'}
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void game.restart()}
+                  disabled={!game.canRestart}
+                  className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-600 transition-colors hover:border-neutral-400 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-500 dark:hover:text-neutral-100"
+                >
+                  {game.restarting ? 'Restarting…' : 'Restart'}
+                </button>
+              </div>
+              {!game.completion && (
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   Drag up to five letters into the grid. End your turn to draw a
                   fresh rack. Click a square again to flip direction.
                 </p>
-              </div>
-            )}
+              )}
+            </div>
           </div>
           <div className="flex w-full flex-1 flex-col gap-4">
             <ClueLists

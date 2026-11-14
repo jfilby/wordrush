@@ -149,6 +149,13 @@ export const endTurn = async (params: {
   return { rack: nextRack, turn };
 };
 
+export const restartAttempt = async (
+  postId: string,
+  userId: string
+): Promise<void> => {
+  await redis.del(attemptKey(postId, userId));
+};
+
 export const rankOf = async (
   postId: string,
   userId: string

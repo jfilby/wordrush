@@ -20,6 +20,7 @@ import {
   getLeaderboard,
   loadAttempt,
   rankOf,
+  restartAttempt,
   saveState,
   submitAttempt,
 } from '../core/game';
@@ -64,6 +65,31 @@ const readSaveBody = async (
   return { letters, rack };
 };
 
+const gamePayload = async (
+  postId: string,
+  userId: string,
+  username: string,
+  puzzle: Crossword
+): Promise<GameResponse> => {
+  const attempt = await loadAttempt(postId, userId, puzzle);
+  const leaderboard = await getLeaderboard(postId, userId);
+  const rank = attempt.elapsedMs === null ? null : await rankOf(postId, userId);
+  return {
+    type: 'game',
+    puzzle: toPuzzleView(puzzle),
+    letters: attempt.letters,
+    rack: attempt.rack,
+    turn: attempt.turn,
+    startedAt: attempt.startedAt,
+    username,
+    completion:
+      attempt.elapsedMs === null
+        ? null
+        : { elapsedMs: attempt.elapsedMs, rank },
+    leaderboard,
+  };
+};
+
 api.get('/game', async (c) => {
   const postId = context.postId;
   if (!postId) {
@@ -75,28 +101,37 @@ api.get('/game', async (c) => {
   try {
     const puzzle = puzzleFromPost();
     const { userId, username } = await viewer();
-    const attempt = await loadAttempt(postId, userId, puzzle);
-    const leaderboard = await getLeaderboard(postId, userId);
-    const rank =
-      attempt.elapsedMs === null ? null : await rankOf(postId, userId);
-    return c.json<GameResponse>({
-      type: 'game',
-      puzzle: toPuzzleView(puzzle),
-      letters: attempt.letters,
-      rack: attempt.rack,
-      turn: attempt.turn,
-      startedAt: attempt.startedAt,
-      username,
-      completion:
-        attempt.elapsedMs === null
-          ? null
-          : { elapsedMs: attempt.elapsedMs, rank },
-      leaderboard,
-    });
+    return c.json<GameResponse>(
+      await gamePayload(postId, userId, username, puzzle)
+    );
   } catch (error) {
     console.error(`Game load failed for post ${postId}:`, error);
     return c.json<ErrorResponse>(
       { type: 'error', message: 'Failed to load game' },
+      500
+    );
+  }
+});
+
+api.post('/game/restart', async (c) => {
+  const postId = context.postId;
+  if (!postId) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'postId is required' },
+      400
+    );
+  }
+  try {
+    const puzzle = puzzleFromPost();
+    const { userId, username } = await viewer();
+    await restartAttempt(postId, userId);
+    return c.json<GameResponse>(
+      await gamePayload(postId, userId, username, puzzle)
+    );
+  } catch (error) {
+    console.error(`Restart failed for post ${postId}:`, error);
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Failed to restart game' },
       500
     );
   }

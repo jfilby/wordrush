@@ -11,7 +11,8 @@ the post's leaderboard.
 
 - Inline splash entry point with an expanded, playable game view.
 - Five-by-five crossword with clue lists and drag-and-drop letter tiles. Each
-  turn gives you up to five letters; ending a turn refills the rack.
+  turn gives you up to five letters; ending a turn refills the rack. Restart
+  clears the board and timer without removing leaderboard scores.
 - Server-side answer checking; the browser never receives the solution.
 - Per-post leaderboard stored in Devvit Redis.
 - Daily puzzle rotation by UTC date.
