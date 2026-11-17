@@ -1,40 +1,57 @@
 import type { LeaderboardRow } from '../../shared/api';
 import { formatTime } from '../lib/format';
+import { Card, SectionTitle } from './ui';
 
 type Props = {
   rows: readonly LeaderboardRow[];
 };
 
 export const Leaderboard = ({ rows }: Props) => (
-  <section className="rounded-xl border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
-    <h2 className="mb-2 text-xs font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
-      Fastest solves
-    </h2>
+  <Card className="p-3 sm:p-4">
+    <div className="mb-2 flex items-center justify-between gap-2">
+      <SectionTitle>Fastest solves</SectionTitle>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+        top {rows.length}
+      </span>
+    </div>
     {rows.length === 0 ? (
-      <p className="text-sm text-neutral-500 dark:text-neutral-400">
+      <p className="rounded-lg border border-dashed border-neutral-300 px-3 py-4 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
         No solves yet — be the first.
       </p>
     ) : (
-      <ol className="flex flex-col">
+      <ol className="flex flex-col gap-0.5">
         {rows.map((row) => (
           <li
             key={`${row.rank}-${row.username}`}
-            className={`flex items-center gap-2 rounded px-2 py-1 text-sm ${
+            className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors ${
               row.isCurrentUser
-                ? 'bg-orange-100 font-semibold dark:bg-orange-950'
-                : ''
+                ? 'bg-brand-tint font-semibold text-neutral-900 dark:bg-brand-tint-dark dark:text-neutral-50'
+                : 'text-neutral-700 dark:text-neutral-300'
             }`}
           >
-            <span className="w-5 text-right text-neutral-500 dark:text-neutral-400">
+            <span
+              className={`flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-bold ${
+                row.rank === 1
+                  ? 'bg-brand text-white'
+                  : row.rank <= 3
+                    ? 'bg-brand/10 text-brand dark:bg-brand/20'
+                    : 'text-neutral-500 dark:text-neutral-400'
+              }`}
+            >
               {row.rank}
             </span>
             <span className="flex-1 truncate">{row.username}</span>
-            <span className="font-mono tabular-nums">
+            {row.isCurrentUser && (
+              <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brand dark:bg-brand/20">
+                you
+              </span>
+            )}
+            <span className="font-mono text-xs tabular-nums">
               {formatTime(row.elapsedMs)}
             </span>
           </li>
         ))}
       </ol>
     )}
-  </section>
+  </Card>
 );

@@ -7,6 +7,7 @@ import { cellKey } from '../shared/crossword';
 import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
 import { Leaderboard } from './components/Leaderboard';
+import { Alert, Button, Card } from './components/ui';
 import { useGame } from './hooks/useGame';
 import { formatTime } from './lib/format';
 
@@ -33,7 +34,8 @@ export const App = () => {
 
   if (game.status === 'loading') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-neutral-50 text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-neutral-50 text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
+        <span className="size-6 animate-spin rounded-full border-2 border-brand/25 border-t-brand" />
         Loading the crossword…
       </div>
     );
@@ -43,9 +45,12 @@ export const App = () => {
     return (
       <div
         role="alert"
-        className="flex min-h-screen items-center justify-center bg-neutral-50 p-6 text-center text-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
+        className="flex min-h-screen items-center justify-center bg-neutral-50 p-6 dark:bg-neutral-950"
       >
-        {game.error ?? 'Something went wrong.'}
+        <div className="max-w-sm rounded-card border border-red-200 bg-red-50 p-5 text-center text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
+          <p className="font-bold">Couldn&apos;t load the puzzle</p>
+          <p className="mt-1">{game.error ?? 'Something went wrong.'}</p>
+        </div>
       </div>
     );
   }
@@ -53,53 +58,52 @@ export const App = () => {
   const puzzle = game.puzzle;
 
   return (
-    <div className="min-h-screen bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      <main className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
-        <header className="flex items-start justify-between gap-4 border-b border-neutral-200 pb-3 dark:border-neutral-800">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#d93900]">
-              Reddword
-            </p>
-            <h1 className="text-xl font-black leading-tight">{puzzle.title}</h1>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              by {puzzle.author}
+    <div className="relative min-h-screen overflow-hidden bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-gradient-to-b from-brand/8 to-transparent dark:from-brand/10" />
+      <main className="relative mx-auto flex w-full max-w-5xl animate-rise flex-col gap-5 p-4 pb-10 sm:p-6">
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200/80 pb-2.5 dark:border-neutral-800">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brand text-xs font-black text-white shadow-brand">
+            R
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-lg font-black leading-tight tracking-tight sm:text-xl">
+              {puzzle.title}
+            </h1>
+            <p className="truncate text-[11px] leading-tight text-neutral-500 dark:text-neutral-400">
+              by {puzzle.author} · u/{game.username || 'anonymous'}
             </p>
           </div>
-          <div className="text-right">
-            <p className="font-mono text-2xl tabular-nums">
+          <div className="flex items-center gap-1.5">
+            <span
+              aria-label="Elapsed time"
+              className="rounded-md bg-brand-tint px-2 py-1 font-mono text-sm font-semibold tabular-nums text-brand dark:bg-brand-tint-dark dark:text-orange-300"
+            >
               {formatTime(game.elapsedMs)}
-            </p>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              Turn {game.turn}
-            </p>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              Score {game.score}
-            </p>
-            <p className="max-w-[10rem] truncate text-xs text-neutral-500 dark:text-neutral-400">
-              u/{game.username || 'anonymous'}
-            </p>
+            </span>
+            <span
+              aria-label="Score"
+              className="rounded-md border border-neutral-200 px-2 py-1 font-mono text-xs font-semibold tabular-nums dark:border-neutral-800"
+            >
+              {game.score} pts
+            </span>
+            <span
+              aria-label="Turn"
+              className="rounded-md border border-neutral-200 px-2 py-1 text-xs font-semibold dark:border-neutral-800"
+            >
+              T{game.turn}
+            </span>
           </div>
         </header>
 
         {game.completion && (
-          <div
-            role="status"
-            className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
-          >
+          <Alert tone="success">
             Solved in {formatTime(game.completion.elapsedMs)}
             {game.completion.rank !== null &&
               ` · rank #${game.completion.rank}`}
-          </div>
+          </Alert>
         )}
 
-        {game.notice && (
-          <p
-            role="alert"
-            className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-100"
-          >
-            {game.notice}
-          </p>
-        )}
+        {game.notice && <Alert tone="error">{game.notice}</Alert>}
 
         <div className="flex flex-col gap-6 md:flex-row md:items-start">
           <div className="flex w-full flex-col gap-3 md:w-[min(48%,420px)]">
@@ -108,47 +112,48 @@ export const App = () => {
               onPrevious={() => game.nextEntry(-1)}
               onNext={() => game.nextEntry(1)}
             />
-            <DragBoard
-              puzzle={puzzle}
-              letters={game.letters}
-              rack={game.rack}
-              placements={game.placements}
-              cursor={game.cursor}
-              activeCells={activeCells}
-              disabled={game.completion !== null}
-              onSelectCell={selectCell}
-              onPlaceTile={game.placeTile}
-            />
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-3">
+            <Card className="p-2 sm:p-3">
+              <DragBoard
+                puzzle={puzzle}
+                letters={game.letters}
+                rack={game.rack}
+                placements={game.placements}
+                cursor={game.cursor}
+                activeCells={activeCells}
+                disabled={game.completion !== null}
+                onSelectCell={selectCell}
+                onPlaceTile={game.placeTile}
+              />
+            </Card>
+            <div className="flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {!game.completion && (
                   <>
-                    <button
-                      type="button"
+                    <Button
                       onClick={() => void game.submit()}
                       disabled={!game.canSubmit}
-                      className="rounded-full bg-[#d93900] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#b32e00] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {game.submitting ? 'Checking…' : 'Submit'}
-                    </button>
-                    <button
-                      type="button"
+                      <span aria-hidden="true">✓</span>
+                    </Button>
+                    <Button
+                      variant="secondary"
                       onClick={() => void game.endTurn()}
                       disabled={!game.canEndTurn}
-                      className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-800 transition-colors hover:border-neutral-400 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-100 dark:hover:border-neutral-500"
                     >
                       {game.endingTurn ? 'Refilling…' : 'End turn'}
-                    </button>
+                      <span aria-hidden="true">→</span>
+                    </Button>
                   </>
                 )}
-                <button
-                  type="button"
+                <Button
+                  variant="quiet"
                   onClick={() => void game.restart()}
                   disabled={!game.canRestart}
-                  className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-600 transition-colors hover:border-neutral-400 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-500 dark:hover:text-neutral-100"
                 >
+                  <span aria-hidden="true">↺</span>
                   {game.restarting ? 'Restarting…' : 'Restart'}
-                </button>
+                </Button>
               </div>
               {!game.completion && game.lastTurn !== null && (
                 <p
@@ -164,7 +169,7 @@ export const App = () => {
                 </p>
               )}
               {!game.completion && (
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                   Drag up to five letters into the grid. End your turn to draw a
                   fresh rack. Click a square again to flip direction.
                 </p>

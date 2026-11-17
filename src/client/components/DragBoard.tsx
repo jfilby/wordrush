@@ -121,7 +121,7 @@ export const DragBoard = ({
                     y={y}
                     width={CELL}
                     height={CELL}
-                    rx={6}
+                    rx={8}
                     className={
                       cell.block
                         ? 'fill-neutral-800 stroke-neutral-300 dark:fill-neutral-900 dark:stroke-neutral-700'
@@ -142,8 +142,8 @@ export const DragBoard = ({
                         y={y}
                         width={CELL}
                         height={CELL}
-                        rx={6}
-                        className="fill-orange-100 dark:fill-orange-950"
+                        rx={8}
+                        className="fill-brand-tint dark:fill-brand-tint-dark"
                         opacity={inEntry ? 1 : 0}
                         pointerEvents="none"
                       />
@@ -152,8 +152,8 @@ export const DragBoard = ({
                         y={y}
                         width={CELL}
                         height={CELL}
-                        rx={6}
-                        className="fill-orange-300 stroke-[#d93900] dark:fill-orange-800"
+                        rx={8}
+                        className="fill-orange-300 stroke-brand dark:fill-orange-800"
                         strokeWidth={3}
                         opacity={selected ? 1 : 0}
                         pointerEvents="none"
@@ -162,11 +162,11 @@ export const DragBoard = ({
                   )}
                   {cell.number !== null && (
                     <text
-                      x={x + 5}
-                      y={y + 13}
-                      fontSize={9}
-                      fontWeight={600}
-                      className="pointer-events-none fill-neutral-500 dark:fill-neutral-400"
+                      x={x + 6}
+                      y={y + 14}
+                      fontSize={10}
+                      fontWeight={700}
+                      className="pointer-events-none fill-neutral-600 dark:fill-neutral-300"
                     >
                       {cell.number}
                     </text>
@@ -188,8 +188,8 @@ export const DragBoard = ({
                 <rect
                   width={CELL}
                   height={CELL}
-                  rx={10}
-                  className="fill-orange-100 stroke-[#d93900] dark:fill-orange-950"
+                  rx={12}
+                  className="fill-brand-tint stroke-brand dark:fill-brand-tint-dark"
                   strokeWidth={2}
                   opacity={0}
                 />
@@ -237,8 +237,8 @@ export const DragBoard = ({
                   <rect
                     width={RACK_TILE}
                     height={RACK_TILE}
-                    rx={10}
-                    className="fill-orange-100 stroke-[#d93900] dark:fill-orange-950"
+                    rx={12}
+                    className="fill-brand-tint stroke-brand dark:fill-brand-tint-dark"
                     strokeWidth={2}
                   />
                   <text
@@ -261,10 +261,10 @@ export const DragBoard = ({
             x={BASE_WIDTH / 2}
             y={RACK_Y - 12}
             textAnchor="middle"
-            fontSize={11}
+            fontSize={10}
             fontWeight={700}
-            letterSpacing={1.5}
-            className="fill-neutral-500 dark:fill-neutral-400"
+            letterSpacing={1.6}
+            className="fill-brand dark:fill-orange-300"
             opacity={rackTiles.length > 0 ? 1 : 0}
           >
             DRAG A LETTER ONTO THE BOARD
@@ -273,9 +273,9 @@ export const DragBoard = ({
             x={BASE_WIDTH / 2}
             y={RACK_Y - 12}
             textAnchor="middle"
-            fontSize={11}
+            fontSize={10}
             fontWeight={700}
-            letterSpacing={1.5}
+            letterSpacing={1.6}
             className="fill-neutral-500 dark:fill-neutral-400"
             opacity={rackTiles.length > 0 ? 0 : 1}
           >
@@ -288,7 +288,7 @@ export const DragBoard = ({
   }, [puzzle, cursor, activeCells, disabled, onSelectCell]);
 
   return (
-    <div className="w-full max-w-[420px]">
+    <div className="mx-auto w-full max-w-[420px]">
       <svg
         viewBox={`0 0 ${BASE_WIDTH} ${BASE_HEIGHT}`}
         className="w-full touch-none select-none overflow-visible"

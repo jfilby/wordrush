@@ -1,0 +1,56 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { buildCrossword } from '../shared/crossword';
+import { testPuzzleSpec } from './testPuzzle';
+
+const puzzle = buildCrossword(testPuzzleSpec);
+const noop = () => {};
+
+vi.mock('./hooks/useGame', () => ({
+  useGame: () => ({
+    status: 'ready',
+    error: null,
+    puzzle,
+    letters: ['.....', '.....', '.....', '.....', '.....'],
+    rack: [{ id: 'r1', letter: 'A' }],
+    placements: {},
+    turn: 1,
+    score: 0,
+    lastTurn: null,
+    cursor: null,
+    startedAt: 0,
+    username: 'tester',
+    completion: null,
+    leaderboard: [],
+    notice: null,
+    submitting: false,
+    endingTurn: false,
+    restarting: false,
+    currentEntry: puzzle.entries[0] ?? null,
+    elapsedMs: 5000,
+    canSubmit: false,
+    canEndTurn: true,
+    canRestart: true,
+    selectCell: noop,
+    selectEntry: noop,
+    nextEntry: noop,
+    toggleDirection: noop,
+    placeTile: noop,
+    endTurn: noop,
+    restart: noop,
+    submit: noop,
+  }),
+}));
+
+describe('App', () => {
+  it('renders the ready screen', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    document.body.innerHTML = '<div id="root"></div>';
+    await act(async () => {
+      await import('./game');
+    });
+    expect(document.body.textContent).toContain(puzzle.title);
+    expect(document.body.textContent).toContain('Fastest solves');
+  });
+});
