@@ -426,6 +426,22 @@ describe('game API', () => {
     });
   });
 
+  it('charges one point for each wrong letter', async () => {
+    const game = await getGame();
+    const whites = puzzle.cells.filter((cell) => !cell.block);
+    const [first, second] = whites;
+    if (!first || !second) throw new Error('puzzle too small');
+    const played = setChar(setChar(game.letters, first, 'Z'), second, 'Z');
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: played,
+      rack: [],
+    });
+
+    expect(ended).toMatchObject({ score: -2, delta: -2, returned: 2 });
+    expect((await getGame()).score).toBe(-2);
+  });
+
   it('takes wrong letters off the board and back into the rack', async () => {
     const game = await getGame();
     const whites = puzzle.cells.filter((cell) => !cell.block);

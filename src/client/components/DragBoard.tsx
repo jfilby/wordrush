@@ -1,5 +1,5 @@
 import { DraggableRenderer, translate, type Draggable } from 'dragology';
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import type { RackTile } from '../../shared/api';
 import type { CellPos, PuzzleView } from '../../shared/crossword';
 import { BLOCK, EMPTY, cellKey } from '../../shared/crossword';
@@ -37,6 +37,22 @@ const RACK_GAP = 10;
 
 const cellX = (col: number): number => BOARD_X + col * (CELL + GAP);
 const cellY = (row: number): number => BOARD_Y + row * (CELL + GAP);
+
+/** Maps a pointer position to a grid square using the SVG viewBox. */
+const cellAt = (
+  point: { x: number; y: number },
+  rect: DOMRect,
+  width: number,
+  height: number,
+  size: number
+): CellPos | null => {
+  const x = ((point.x - rect.left) / rect.width) * width;
+  const y = ((point.y - rect.top) / rect.height) * height;
+  const col = Math.round((x - BOARD_X - CELL / 2) / (CELL + GAP));
+  const row = Math.round((y - BOARD_Y - CELL / 2) / (CELL + GAP));
+  if (row < 0 || col < 0 || row >= size || col >= size) return null;
+  return { row, col };
+};
 
 /** Moves a rack tile onto a cell, replacing anything already there. */
 const placeTile = (
@@ -99,6 +115,9 @@ export const DragBoard = ({
     [letters, rack, placements]
   );
   const state = useMemo(() => ({ tiles }), [tiles]);
+  const svg = useRef<SVGSVGElement | null>(null);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const dragging = useRef<string | null>(null);
 
   // Grid geometry follows the puzzle size so every difficulty tier fits.
   const boardSize = CELL * puzzle.size + GAP * (puzzle.size - 1);
@@ -106,49 +125,11 @@ export const DragBoard = ({
   const baseWidth = BOARD_X * 2 + boardSize;
   const baseHeight = rackY + RACK_TILE + 12;
 
-  // Dragology keeps its callback across renders, so read live props via a ref.
-  const latest = useRef({
-    puzzle,
-    letters,
-    placements,
-    cursor,
-    activeCells,
-    disabled,
-    onSelectCell,
-    onPlaceTile,
-    onReturnTile,
-    baseWidth,
-    rackY,
-  });
-  useEffect(() => {
-    latest.current = {
-      puzzle,
-      letters,
-      placements,
-      cursor,
-      activeCells,
-      disabled,
-      onSelectCell,
-      onPlaceTile,
-      onReturnTile,
-      baseWidth,
-      rackY,
-    };
-  });
+  /** Snapshot of open squares, kept stable for one drag gesture. */
+  const dragCells = useRef<{ tileId: string; cells: Set<string> } | null>(null);
 
   const draggable = useMemo<Draggable<BoardState>>(() => {
     const Board: Draggable<BoardState> = ({ state: view, d, draggedId }) => {
-      const {
-        puzzle,
-        letters,
-        placements,
-        cursor,
-        activeCells,
-        disabled,
-        onSelectCell,
-        baseWidth,
-        rackY,
-      } = latest.current;
       const rackTiles = view.tiles.filter((tile) => tile.row < 0);
       const rackWidth =
         rackTiles.length * RACK_TILE +
@@ -231,8 +212,8 @@ export const DragBoard = ({
           {view.tiles
             .filter((tile) => tile.row >= 0)
             .map((tile) => {
-              const key = cellKey({ row: tile.row, col: tile.col });
-              const movable = !disabled && tile.id === placements[key];
+              //Committed tiles use board-* ids; only this turn's are movable.
+              const movable = !disabled && !tile.id.startsWith('board-');
               return (
                 <g
                   id={tile.id}
@@ -296,11 +277,29 @@ export const DragBoard = ({
                     disabled
                       ? undefined
                       : () => {
+                          // Freeze the open squares once per drag. Rebuilding
+                          // from preview states makes targets appear and vanish.
+                          let cells = dragCells.current;
+                          if (!cells || cells.tileId !== tile.id) {
+                            cells = {
+                              tileId: tile.id,
+                              cells: new Set(
+                                view.tiles
+                                  .filter(
+                                    (item) =>
+                                      item.row >= 0 && item.id !== draggedId
+                                  )
+                                  .map((item) =>
+                                    cellKey({ row: item.row, col: item.col })
+                                  )
+                              ),
+                            };
+                            dragCells.current = cells;
+                          }
                           const targets = puzzle.cells
                             .filter(
                               (cell) =>
-                                !cell.block &&
-                                letters[cell.row]?.[cell.col] === EMPTY
+                                !cell.block && !cells.cells.has(cellKey(cell))
                             )
                             .map((cell) =>
                               d.dropTarget(
@@ -365,34 +364,53 @@ export const DragBoard = ({
       );
     };
     return Board;
-  }, []);
+  }, [puzzle, cursor, activeCells, disabled, onSelectCell, baseWidth, rackY]);
 
   return (
     <div className="mx-auto w-full max-w-[420px]">
       <svg
+        ref={svg}
         viewBox={`0 0 ${baseWidth} ${baseHeight}`}
         className="w-full touch-none select-none overflow-visible"
         role="img"
         aria-label="Crossword board and letter rack"
+        onPointerDownCapture={(event) => {
+          const id =
+            event.target instanceof Element
+              ? (event.target.closest('[id]')?.id ?? null)
+              : null;
+          dragging.current = tiles.some((tile) => tile.id === id) ? id : null;
+          pointer.current = { x: event.clientX, y: event.clientY };
+        }}
+        onPointerMoveCapture={(event) => {
+          pointer.current = { x: event.clientX, y: event.clientY };
+        }}
       >
         <DraggableRenderer
           draggable={draggable}
           state={state}
           width={baseWidth}
           height={baseHeight}
-          onDropState={(next) => {
-            for (const tile of next.tiles) {
-              const before = state.tiles.find((item) => item.id === tile.id);
-              if (!before) continue;
-              if (tile.row < 0 && before.row >= 0) {
-                onReturnTile(tile.id);
-                return;
-              }
-              if (tile.row < 0 || before.row === tile.row) continue;
-              if (before.col === tile.col) continue;
-              onPlaceTile(tile.id, { row: tile.row, col: tile.col });
+          onDropState={() => {
+            dragCells.current = null;
+            const id = dragging.current;
+            dragging.current = null;
+            const point = pointer.current;
+            const rect = svg.current?.getBoundingClientRect();
+            if (!id || !point || !rect) return;
+            const tile = state.tiles.find((item) => item.id === id);
+            if (!tile) return;
+            if (tile.row >= 0) {
+              const y = ((point.y - rect.top) / rect.height) * baseHeight;
+              if (y >= rackY - 12) onReturnTile(id);
               return;
             }
+            const pos = cellAt(point, rect, baseWidth, baseHeight, puzzle.size);
+            if (!pos) return;
+            const cell = puzzle.cells[pos.row * puzzle.size + pos.col];
+            if (!cell || cell.block) return;
+            if (letters[pos.row]?.[pos.col] !== EMPTY) return;
+            onPlaceTile(id, pos);
           }}
         />
       </svg>
