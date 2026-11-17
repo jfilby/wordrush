@@ -12,6 +12,8 @@ the post's leaderboard.
 - Inline splash entry point with an expanded, playable game view.
 - One post with three selectable tiers: easy (5x5), medium (7x7), and hard
   (9x9). A post and tier always resolve to the same puzzle for everyone.
+- Every post gets a unique generated name, such as `The Drowsy Cartographer`.
+  It titles the post and gives it character without naming a theme.
 - Crosswords with clue lists and drag-and-drop letter tiles. Each turn gives
   you up to five letters; ending a turn refills the rack. Restart clears the
   board and timer without removing leaderboard scores.
@@ -60,7 +62,8 @@ Puzzles are derived from `postId` and the selected difficulty, so no puzzle
 data is stored on the post. Legacy posts with a `puzzleId` still use it when
 its tier matches the selection.
 
-- Post data: `{}`.
+- Post data: `{ name }` for new posts; older posts have no name.
+- `reddword:names` — hash of claimed game names, so posts never collide.
 - Redis keys, namespaced per post and difficulty:
   - `reddword:<postId>:<difficulty>:attempt:<userId>` — hash with `letters`,
     `rack`, `turn`, `startedAt`, `elapsedMs`, `completedAt`.
