@@ -161,6 +161,7 @@ export const App = () => {
                 disabled={game.completion !== null}
                 onSelectCell={selectCell}
                 onPlaceTile={game.placeTile}
+                onMoveTile={game.moveTile}
                 onReturnTile={game.returnTile}
               />
             </Card>

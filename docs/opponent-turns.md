@@ -22,7 +22,8 @@ the number of tiles in play can never exceed the number of empty squares. A
 wrong letter goes back to the player who placed it. A square that already has
 a letter is locked: tiles can only be dropped on empty squares, and the server
 ignores any attempt to replace a filled one. A tile dropped this turn can be
-dragged back to the rack before the turn ends; committed letters cannot.
+dragged to another empty square or back to the rack before the turn ends;
+committed letters cannot.
 
 Each attempt keeps its own rack, misses, score, and turn count. A player is
 scored only on letters they placed and words they completed, so both scores

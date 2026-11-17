@@ -41,6 +41,7 @@ describe('ui smoke', () => {
         disabled: false,
         onSelectCell: noop,
         onPlaceTile: noop,
+        onMoveTile: noop,
         onReturnTile: noop,
       }),
       h(DragBoard, {
@@ -53,6 +54,7 @@ describe('ui smoke', () => {
         disabled: false,
         onSelectCell: noop,
         onPlaceTile: noop,
+        onMoveTile: noop,
         onReturnTile: noop,
       }),
     ];

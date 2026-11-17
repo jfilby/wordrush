@@ -42,6 +42,7 @@ vi.mock('./hooks/useGame', () => ({
     nextEntry: noop,
     toggleDirection: noop,
     placeTile: noop,
+    moveTile: noop,
     returnTile: noop,
     endTurn: noop,
     restart: noop,

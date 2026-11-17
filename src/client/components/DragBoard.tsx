@@ -25,6 +25,7 @@ type Props = {
   disabled: boolean;
   onSelectCell: (pos: CellPos) => void;
   onPlaceTile: (tileId: string, pos: CellPos) => void;
+  onMoveTile: (tileId: string, pos: CellPos) => void;
   onReturnTile: (tileId: string) => void;
 };
 
@@ -108,6 +109,7 @@ export const DragBoard = ({
   disabled,
   onSelectCell,
   onPlaceTile,
+  onMoveTile,
   onReturnTile,
 }: Props) => {
   const tiles = useMemo(
@@ -222,13 +224,23 @@ export const DragBoard = ({
                   pointerEvents={movable ? 'auto' : 'none'}
                   dragologyOnDrag={
                     movable
-                      ? () =>
-                          d
+                      ? () => {
+                          const targets = puzzle.cells
+                            .filter((cell) => !cell.block)
+                            .map((cell) =>
+                              d.dropTarget(
+                                `cell-${cell.row}-${cell.col}`,
+                                placeTile(view, tile.id, cell)
+                              )
+                            );
+                          return d
                             .closest([
+                              ...targets,
                               d.dropTarget('rack', returnTile(view, tile.id)),
                               d.fixed(view),
                             ])
-                            .withFloating()
+                            .withFloating();
+                        }
                       : undefined
                   }
                 >
@@ -400,17 +412,22 @@ export const DragBoard = ({
             if (!id || !point || !rect) return;
             const tile = state.tiles.find((item) => item.id === id);
             if (!tile) return;
+            const pos = cellAt(point, rect, baseWidth, baseHeight, puzzle.size);
+            const cell = pos
+              ? puzzle.cells[pos.row * puzzle.size + pos.col]
+              : undefined;
+            const open =
+              pos !== null && cell !== undefined && !cell.block &&
+              letters[pos.row]?.[pos.col] === EMPTY;
+            if (open && pos) {
+              if (tile.row >= 0) onMoveTile(id, pos);
+              else onPlaceTile(id, pos);
+              return;
+            }
             if (tile.row >= 0) {
               const y = ((point.y - rect.top) / rect.height) * baseHeight;
               if (y >= rackY - 12) onReturnTile(id);
-              return;
             }
-            const pos = cellAt(point, rect, baseWidth, baseHeight, puzzle.size);
-            if (!pos) return;
-            const cell = puzzle.cells[pos.row * puzzle.size + pos.col];
-            if (!cell || cell.block) return;
-            if (letters[pos.row]?.[pos.col] !== EMPTY) return;
-            onPlaceTile(id, pos);
           }}
         />
       </svg>

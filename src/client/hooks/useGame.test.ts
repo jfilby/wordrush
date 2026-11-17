@@ -44,6 +44,7 @@ type GameView = {
   letters: string[];
   score: number;
   placeTile: (tileId: string, pos: CellPos) => void;
+  moveTile: (tileId: string, pos: CellPos) => void;
   returnTile: (tileId: string) => void;
   rack: RackTile[];
   selectDifficulty: (difficulty: 'easy' | 'medium' | 'hard') => void;
@@ -188,6 +189,21 @@ describe('useGame', () => {
     act(() => game?.returnTile('tile-0'));
     expect(game?.letters[0]?.[0]).toBe('.');
     expect(game?.rack.map((tile) => tile.id)).toContain('tile-0');
+  });
+
+  it('moves a tile placed this turn to another empty tile', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    act(() => game?.moveTile('tile-0', { row: 0, col: 1 }));
+
+    expect(game?.letters[0]?.[0]).toBe('.');
+    expect(game?.letters[0]?.[1]).toBe('C');
+    expect(game?.rack.some((tile) => tile.id === 'tile-0')).toBe(false);
+    expect(turns).toHaveLength(0);
   });
 
   it('loads the chosen difficulty on every game request', async () => {

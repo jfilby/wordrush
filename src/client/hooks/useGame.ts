@@ -353,6 +353,39 @@ export const useGame = () => {
     [index]
   );
 
+  /** Moves a tile placed this turn to another empty square. */
+  const moveTile = useCallback(
+    (tileId: string, pos: CellPos) => {
+      setState((prev) => {
+        if (prev.completion || !prev.puzzle) return prev;
+        const match = Object.entries(prev.placements).find(
+          ([, id]) => id === tileId
+        );
+        const key = match?.[0];
+        if (!key) return prev;
+        const [row, col] = key.split(':').map(Number);
+        if (row === undefined || col === undefined) return prev;
+        const letter = prev.letters[row]?.[col] ?? EMPTY;
+        if (letter === EMPTY || letter === BLOCK) return prev;
+        if (row === pos.row && col === pos.col) return prev;
+        if ((prev.letters[pos.row]?.[pos.col] ?? EMPTY) !== EMPTY) return prev;
+        const cell = index.cells.get(cellKey(pos));
+        if (!cell || cell.block) return prev;
+        const placements = { ...prev.placements };
+        delete placements[key];
+        placements[cellKey(pos)] = tileId;
+        const cleared = withLetter(prev.letters, { row, col }, EMPTY);
+        return {
+          ...prev,
+          letters: withLetter(cleared, pos, letter),
+          placements,
+          notice: null,
+        };
+      });
+    },
+    [index]
+  );
+
   /** Returns a tile placed this turn to the rack before judgment. */
   const returnTile = useCallback((tileId: string) => {
     setState((prev) => {
@@ -610,6 +643,7 @@ export const useGame = () => {
     nextEntry,
     toggleDirection,
     placeTile,
+    moveTile,
     returnTile,
     endTurn,
     restart,
