@@ -300,6 +300,40 @@ describe('game API', () => {
     expect(restarted.score).toBe(0);
   });
 
+  it('adds the word length when a turn completes an entry', async () => {
+    const game = await getGame();
+    const across = puzzle.entries.find((entry) => entry.key === 'across-1');
+    if (!across) throw new Error('entry missing');
+
+    let letters = game.letters;
+    for (const cell of across.cells.slice(0, 2)) {
+      letters = setChar(letters, cell, answerAt(cell));
+    }
+    const partial = await postJson<EndTurnResponse>('/game/turn', {
+      letters,
+      rack: game.rack,
+    });
+    expect(partial).toMatchObject({ score: 2, delta: 2 });
+
+    const last = across.cells[2];
+    if (!last) throw new Error('entry too short');
+    letters = setChar(letters, last, answerAt(last));
+    const complete = await postJson<EndTurnResponse>('/game/turn', {
+      letters,
+      rack: partial.rack,
+    });
+    // Three letters (+3) plus the completed BAD entry (+3).
+    expect(complete).toMatchObject({ score: 6, delta: 4, returned: 0 });
+    expect(complete.letters).toEqual(letters);
+
+    const again = await postJson<EndTurnResponse>('/game/turn', {
+      letters: complete.letters,
+      rack: complete.rack,
+    });
+    expect(again).toMatchObject({ score: 6, delta: 0 });
+    expect((await getGame()).score).toBe(6);
+  });
+
   it('takes wrong letters off the board and back into the rack', async () => {
     const game = await getGame();
     const whites = puzzle.cells.filter((cell) => !cell.block);

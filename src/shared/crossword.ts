@@ -266,6 +266,23 @@ export const correctCells = (
   return correct;
 };
 
+/** Sum of lengths of entries fully filled with their solution letters. */
+export const completedWordBonus = (
+  crossword: Crossword,
+  letters: LetterGrid
+): number =>
+  crossword.entries.reduce((total, entry) => {
+    const complete = entry.cells.every((cell) => {
+      const answer = crossword.solution[cell.row]?.[cell.col];
+      return (
+        answer !== undefined &&
+        answer !== BLOCK &&
+        letters[cell.row]?.[cell.col] === answer
+      );
+    });
+    return complete ? total + entry.length : total;
+  }, 0);
+
 /** Solution letters for white cells that are still empty or wrong. */
 export const neededLetters = (
   crossword: Crossword,

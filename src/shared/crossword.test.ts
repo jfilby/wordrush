@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCrossword,
+  completedWordBonus,
   drawRack,
   emptyGrid,
   isSolved,
@@ -107,6 +108,14 @@ describe('grid helpers', () => {
     expect(correctCells(crossword, ['CAT', 'ARE', 'TEA'])).toBe(9);
     expect(correctCells(crossword, ['CAT', 'ARE', 'TEZ'])).toBe(8);
     expect(correctCells(crossword, ['CA.', 'R..', '..X'])).toBe(2);
+  });
+
+  it('awards the length of each fully filled entry', () => {
+    expect(completedWordBonus(crossword, ['...', '...', '...'])).toBe(0);
+    expect(completedWordBonus(crossword, ['CA.', '...', '...'])).toBe(0);
+    expect(completedWordBonus(crossword, ['CAT', '...', '...'])).toBe(3);
+    expect(completedWordBonus(crossword, ['CAT', 'ARE', 'TE.'])).toBe(12);
+    expect(completedWordBonus(crossword, ['CAT', 'ARE', 'TEA'])).toBe(18);
   });
 
   it('steps inside an entry and stops at the end', () => {

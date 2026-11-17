@@ -4,6 +4,7 @@ import type { Difficulty } from '../../shared/difficulty';
 import {
   EMPTY,
   RACK_SIZE,
+  completedWordBonus,
   correctCells,
   drawRack,
   emptyGrid,
@@ -121,7 +122,10 @@ export const loadAttempt = async (
   const turn = positiveNumber(stored.turn) ?? 1;
   const elapsedMs = positiveNumber(stored.elapsedMs);
   const letters = parseLetters(stored.letters, puzzle);
-  const score = correctCells(puzzle, letters) - missesNumber(stored.misses);
+  const score =
+    correctCells(puzzle, letters) -
+    missesNumber(stored.misses) +
+    completedWordBonus(puzzle, letters);
   const storedRack = parseRack(stored.rack);
   const rack = storedRack ?? drawRack(puzzle, letters, RACK_SIZE).map(makeTile);
 
@@ -190,9 +194,9 @@ const reclaimWrongLetters = (
 
 /**
  * Judges the board: wrong letters come off it and go back into the rack, then
- * the rack tops up to five letters. The score is derived from the board
- * (+1 per correct letter) minus every wrong letter ever placed, so it cannot
- * drift from what the player sees.
+ * the rack tops up to five letters. Score is correct letters (+1 each), plus
+ * the length of every fully filled entry, minus every wrong letter ever
+ * placed. It derives from the board, so it cannot drift.
  */
 export const endTurn = async (params: {
   postId: string;
@@ -211,7 +215,10 @@ export const endTurn = async (params: {
   const turn = (positiveNumber(stored.turn) ?? 1) + 1;
   const board = reclaimWrongLetters(puzzle, letters);
   const misses = missesNumber(stored.misses) + board.returned.length;
-  const score = correctCells(puzzle, board.letters) - misses;
+  const score =
+    correctCells(puzzle, board.letters) -
+    misses +
+    completedWordBonus(puzzle, board.letters);
   const delta = score - scoreNumber(stored.score);
   const held = rack.length + board.returned.length;
   const room = Math.max(0, RACK_SIZE - held);

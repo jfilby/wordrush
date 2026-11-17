@@ -48,7 +48,7 @@ export type GameResponse = {
   rack: RackTile[];
   /** Starts at 1 and increments whenever a turn ends. */
   turn: number;
-  /** Cumulative score: +1 per correct letter, -1 per wrong one. */
+  /** Cumulative score: correct letters, completed words, and misses. */
   score: number;
   /** Server timestamp when this attempt opened. */
   startedAt: number;
@@ -85,7 +85,7 @@ export type EndTurnResponse = {
   turn: number;
   /** Cumulative score after judging this turn's letters. */
   score: number;
-  /** Points earned this turn, from -N to +N. */
+  /** Points earned this turn, including completed-word bonuses. */
   delta: number;
   /** How many wrong letters went back to the rack. */
   returned: number;
