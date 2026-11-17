@@ -109,7 +109,7 @@ export const App = () => {
         <div
           role="group"
           aria-label="Difficulty"
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex flex-wrap items-center justify-center gap-1.5"
         >
           {DIFFICULTIES.map((tier) => (
             <Button
