@@ -4,6 +4,4 @@ dist
 .env
 
 # Local-only agent notes and planning docs.
-AGENTS.md
 private-docs
-!/src/AGENTS.md
