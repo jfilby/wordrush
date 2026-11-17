@@ -9,12 +9,11 @@ sees. Completing a clue answer also pays out that word's length.
 
 `score = correct letters + completed word lengths - cumulative misses`
 
-- Each white cell holding its solution letter is worth +1 while it stays on
-  the board.
+- Each tile that gains a correct letter gives +1 point.
 - Each crossword entry (an across or down clue answer) whose cells are all
   correctly filled pays +its length. Overlapping cells can count for both an
   across and a down entry.
-- Every wrong letter ever reclaimed from the board is a permanent -1.
+- Every wrong letter ever reclaimed from the board is -1 point.
 
 `delta` is the change in score from the previous turn and includes any word
 bonus earned that turn. Scores may be negative.
