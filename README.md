@@ -29,7 +29,9 @@ npm run dev
 ```
 
 Then use the subreddit menu item **Create a new post** to publish a race.
-Players choose a tier inside the post.
+Players choose a tier inside the post. New posts use the compact height; for
+posts made by older versions, the **Compact this post** menu action shrinks
+them in place.
 
 ## Commands
 

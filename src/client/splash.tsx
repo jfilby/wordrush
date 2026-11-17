@@ -6,27 +6,26 @@ import { createRoot } from 'react-dom/client';
 import { Button, Eyebrow } from './components/ui';
 
 export const Splash = () => (
-  <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-white px-6 py-12 text-center dark:bg-neutral-950">
-    <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-gradient-to-b from-brand/10 to-transparent" />
-    <div className="relative flex max-w-sm flex-col items-center gap-4">
-      <div className="flex size-11 items-center justify-center rounded-xl bg-brand text-xl font-black text-white shadow-brand">
-        R
-      </div>
-      <Eyebrow className="tracking-[0.3em]">Reddword</Eyebrow>
-      <h1 className="text-3xl font-black leading-tight tracking-tight text-neutral-900 dark:text-white">
-        The daily <span className="text-brand">crossword race</span>
-      </h1>
-      <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
-        Pick easy, medium, or hard and race the clock. Each tier has its own
-        leaderboard.
-      </p>
-      <Button
-        className="mt-2 px-7 py-3"
-        onClick={(event) => requestExpandedMode(event.nativeEvent, 'game')}
-      >
-        Play today&apos;s crossword <span aria-hidden="true">→</span>
-      </Button>
+  <div className="relative flex h-full w-full touch-pan-y items-center gap-3 overflow-hidden bg-white px-4 py-3 text-left dark:bg-neutral-950 sm:gap-4 sm:px-5">
+    <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-brand/10 to-transparent" />
+    <div className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand text-lg font-black text-white shadow-brand">
+      R
     </div>
+    <div className="relative min-w-0 flex-1">
+      <Eyebrow className="tracking-[0.2em]">Reddword</Eyebrow>
+      <h1 className="truncate text-base font-black leading-tight tracking-tight text-neutral-900 dark:text-white">
+        The crossword race
+      </h1>
+      <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">
+        Easy, medium, or hard — race the clock.
+      </p>
+    </div>
+    <Button
+      className="relative shrink-0 px-4 py-2 text-xs"
+      onClick={(event) => requestExpandedMode(event.nativeEvent, 'game')}
+    >
+      Play <span aria-hidden="true">→</span>
+    </Button>
   </div>
 );
 
