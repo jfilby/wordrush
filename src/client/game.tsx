@@ -10,6 +10,7 @@ import {
   GRID_SIZES,
 } from '../shared/difficulty';
 import { ClueBar, ClueLists } from './components/Clues';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { DragBoard } from './components/DragBoard';
 import { Leaderboard } from './components/Leaderboard';
 import { Alert, Button, Card } from './components/ui';
@@ -98,6 +99,12 @@ export const App = () => {
               {game.score} pts
             </span>
             <span
+              aria-label="Opponent score"
+              className="rounded-md border border-brand/30 bg-brand-tint px-2 py-1 font-mono text-xs font-semibold tabular-nums text-brand dark:bg-brand-tint-dark dark:text-orange-300"
+            >
+              AI {game.opponent.score} pts
+            </span>
+            <span
               aria-label="Turn"
               className="rounded-md border border-neutral-200 px-2 py-1 text-xs font-semibold dark:border-neutral-800"
             >
@@ -154,6 +161,7 @@ export const App = () => {
                 disabled={game.completion !== null}
                 onSelectCell={selectCell}
                 onPlaceTile={game.placeTile}
+                onReturnTile={game.returnTile}
               />
             </Card>
             <div className="flex flex-col gap-2.5">
@@ -190,10 +198,24 @@ export const App = () => {
                     } sent back`}
                 </p>
               )}
+              {game.opponent.lastMove && (
+                <p
+                  role="status"
+                  className="text-xs font-semibold text-neutral-700 dark:text-neutral-300"
+                >
+                  Opponent: {game.opponent.lastMove.placed} letters
+                  {game.opponent.lastMove.completed > 0 &&
+                    ` · ${game.opponent.lastMove.completed} words`}
+                  {' · '}
+                  {game.opponent.lastMove.delta > 0 ? '+' : ''}
+                  {game.opponent.lastMove.delta} pts
+                </p>
+              )}
               {!game.completion && (
                 <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                   Drag up to five letters into the grid. End your turn to draw a
-                  fresh rack. Click a square again to flip direction.
+                  fresh rack — the AI moves next. Click a square again to flip
+                  direction.
                 </p>
               )}
             </div>
@@ -217,6 +239,8 @@ export const App = () => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 );

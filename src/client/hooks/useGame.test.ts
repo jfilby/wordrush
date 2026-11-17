@@ -44,6 +44,8 @@ type GameView = {
   letters: string[];
   score: number;
   placeTile: (tileId: string, pos: CellPos) => void;
+  returnTile: (tileId: string) => void;
+  rack: RackTile[];
   selectDifficulty: (difficulty: 'easy' | 'medium' | 'hard') => void;
   endTurn: () => Promise<void>;
 };
@@ -84,6 +86,12 @@ describe('useGame', () => {
       username: 'tester',
       completion: null,
       leaderboard: [],
+      opponent: {
+        username: 'Reddword AI',
+        score: 0,
+        turn: 1,
+        lastMove: null,
+      },
     };
 
     let turn = 1;
@@ -116,6 +124,12 @@ describe('useGame', () => {
             score: turn - 1,
             delta: 1,
             returned: 0,
+            opponent: {
+              username: 'Reddword AI',
+              score: turn * 2,
+              turn,
+              lastMove: { placed: 2, completed: 0, delta: 2 },
+            },
           });
         }
         throw new Error(`Unexpected request: ${url}`);
@@ -160,6 +174,20 @@ describe('useGame', () => {
     });
     expect(game?.score).toBe(2);
     expect(turns[1]?.letters).toEqual(['CA.', '...', '...']);
+  });
+
+  it('returns a tile placed this turn back to the rack', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    expect(game?.rack.some((tile) => tile.id === 'tile-0')).toBe(false);
+
+    act(() => game?.returnTile('tile-0'));
+    expect(game?.letters[0]?.[0]).toBe('.');
+    expect(game?.rack.map((tile) => tile.id)).toContain('tile-0');
   });
 
   it('loads the chosen difficulty on every game request', async () => {

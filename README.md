@@ -17,6 +17,8 @@ the post's leaderboard.
 - Crosswords with clue lists and drag-and-drop letter tiles. Each turn gives
   you up to five letters; ending a turn refills the rack. Restart clears the
   board and timer without removing leaderboard scores.
+- An AI opponent moves on the shared board after every player turn. Its score
+  and last move are shown in the game view.
 - Server-side answer checking; the browser never receives the solution.
 - Separate leaderboard per tier, stored in Devvit Redis.
 
@@ -65,8 +67,11 @@ its tier matches the selection.
 - Post data: `{ name }` for new posts; older posts have no name.
 - `reddword:names` — hash of claimed game names, so posts never collide.
 - Redis keys, namespaced per post and difficulty:
-  - `reddword:<postId>:<difficulty>:attempt:<userId>` — hash with `letters`,
-    `rack`, `turn`, `startedAt`, `elapsedMs`, `completedAt`.
+  - `reddword:<postId>:<difficulty>:board` — shared hash with `letters`,
+    `owners`, `completers`, and the `inventory` both players draw from.
+  - `reddword:<postId>:<difficulty>:attempt:<userId>` — hash with `rack`,
+    `pending`, `turn`, `misses`, `score`, `startedAt`, `elapsedMs`,
+    `completedAt`. The AI uses a reserved `reddword-ai` id.
   - `reddword:<postId>:<difficulty>:scores` — sorted set of `userId` by time.
   - `reddword:<postId>:<difficulty>:names` — hash of `userId` to username.
 
@@ -77,4 +82,6 @@ Rows use `A`–`Z` for letters and `#` for blocks; clue keys must match the
 numbers the engine derives (reading order, across before down for a shared
 cell). Row count must match `GRID_SIZES[difficulty]` (5, 7, or 9). Mistyped
 puzzles fail at server startup, and `puzzles.test.ts` validates the set.
-See `docs/difficulty-levels.md` for the selection flow.
+See `docs/difficulty-levels.md` for the selection flow, `docs/scoring.md` for
+points, and `docs/opponent-turns.md` and `docs/ai-player-heuristics.md` for the
+shared board and AI rules.

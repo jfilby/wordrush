@@ -247,6 +247,27 @@ export const wrongCells = (
   return wrong;
 };
 
+/** True when a cell holds its solution letter. */
+export const cellCorrect = (
+  crossword: Crossword,
+  letters: LetterGrid,
+  cell: CellPos
+): boolean => {
+  const answer = crossword.solution[cell.row]?.[cell.col];
+  return (
+    answer !== undefined &&
+    answer !== BLOCK &&
+    letters[cell.row]?.[cell.col] === answer
+  );
+};
+
+/** True when every cell of an entry holds its solution letter. */
+export const entryCorrect = (
+  crossword: Crossword,
+  letters: LetterGrid,
+  entry: EntryView
+): boolean => entry.cells.every((cell) => cellCorrect(crossword, letters, cell));
+
 /** White cells already holding their solution letter. */
 export const correctCells = (
   crossword: Crossword,
@@ -266,22 +287,58 @@ export const correctCells = (
   return correct;
 };
 
+/** Correct letters on the board that a given player placed. */
+export const correctCellsOwned = (
+  crossword: Crossword,
+  letters: LetterGrid,
+  owners: Readonly<Record<string, string>>,
+  playerId: string
+): number => {
+  let correct = 0;
+  for (const cell of crossword.cells) {
+    if (cell.block) continue;
+    if (owners[cellKey(cell)] !== playerId) continue;
+    if (cellCorrect(crossword, letters, cell)) correct += 1;
+  }
+  return correct;
+};
+
 /** Sum of lengths of entries fully filled with their solution letters. */
 export const completedWordBonus = (
   crossword: Crossword,
   letters: LetterGrid
 ): number =>
+  crossword.entries.reduce(
+    (total, entry) =>
+      entryCorrect(crossword, letters, entry) ? total + entry.length : total,
+    0
+  );
+
+/** Bonus for entries filled by the player who completed them. */
+export const completedWordBonusOwned = (
+  crossword: Crossword,
+  letters: LetterGrid,
+  completers: Readonly<Record<string, string>>,
+  playerId: string
+): number =>
   crossword.entries.reduce((total, entry) => {
-    const complete = entry.cells.every((cell) => {
-      const answer = crossword.solution[cell.row]?.[cell.col];
-      return (
-        answer !== undefined &&
-        answer !== BLOCK &&
-        letters[cell.row]?.[cell.col] === answer
-      );
-    });
-    return complete ? total + entry.length : total;
+    if (completers[entry.key] !== playerId) return total;
+    return entryCorrect(crossword, letters, entry)
+      ? total + entry.length
+      : total;
   }, 0);
+
+/** Entries with exactly one cell still missing its solution letter. */
+export const oneAwayEntries = (
+  crossword: Crossword,
+  letters: LetterGrid
+): EntryView[] =>
+  crossword.entries.filter(
+    (entry) =>
+      entry.cells.filter((cell) => cellCorrect(crossword, letters, cell))
+        .length ===
+      entry.length - 1
+  );
 
 /** Solution letters for white cells that are still empty or wrong. */
 export const neededLetters = (

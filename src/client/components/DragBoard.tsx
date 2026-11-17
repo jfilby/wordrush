@@ -1,5 +1,5 @@
 import { DraggableRenderer, translate, type Draggable } from 'dragology';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { RackTile } from '../../shared/api';
 import type { CellPos, PuzzleView } from '../../shared/crossword';
 import { BLOCK, EMPTY, cellKey } from '../../shared/crossword';
@@ -25,6 +25,7 @@ type Props = {
   disabled: boolean;
   onSelectCell: (pos: CellPos) => void;
   onPlaceTile: (tileId: string, pos: CellPos) => void;
+  onReturnTile: (tileId: string) => void;
 };
 
 const CELL = 64;
@@ -48,6 +49,13 @@ const placeTile = (
     .map((tile) =>
       tile.id === tileId ? { ...tile, row: pos.row, col: pos.col } : tile
     ),
+});
+
+/** Moves a tile from the board back into the rack. */
+const returnTile = (state: BoardState, tileId: string): BoardState => ({
+  tiles: state.tiles.map((tile) =>
+    tile.id === tileId ? { ...tile, row: -1, col: 0 } : tile
+  ),
 });
 
 const buildTiles = (
@@ -84,6 +92,7 @@ export const DragBoard = ({
   disabled,
   onSelectCell,
   onPlaceTile,
+  onReturnTile,
 }: Props) => {
   const tiles = useMemo(
     () => buildTiles(letters, rack, placements),
@@ -97,8 +106,49 @@ export const DragBoard = ({
   const baseWidth = BOARD_X * 2 + boardSize;
   const baseHeight = rackY + RACK_TILE + 12;
 
+  // Dragology keeps its callback across renders, so read live props via a ref.
+  const latest = useRef({
+    puzzle,
+    letters,
+    placements,
+    cursor,
+    activeCells,
+    disabled,
+    onSelectCell,
+    onPlaceTile,
+    onReturnTile,
+    baseWidth,
+    rackY,
+  });
+  useEffect(() => {
+    latest.current = {
+      puzzle,
+      letters,
+      placements,
+      cursor,
+      activeCells,
+      disabled,
+      onSelectCell,
+      onPlaceTile,
+      onReturnTile,
+      baseWidth,
+      rackY,
+    };
+  });
+
   const draggable = useMemo<Draggable<BoardState>>(() => {
     const Board: Draggable<BoardState> = ({ state: view, d, draggedId }) => {
+      const {
+        puzzle,
+        letters,
+        placements,
+        cursor,
+        activeCells,
+        disabled,
+        onSelectCell,
+        baseWidth,
+        rackY,
+      } = latest.current;
       const rackTiles = view.tiles.filter((tile) => tile.row < 0);
       const rackWidth =
         rackTiles.length * RACK_TILE +
@@ -180,36 +230,60 @@ export const DragBoard = ({
 
           {view.tiles
             .filter((tile) => tile.row >= 0)
-            .map((tile) => (
-              <g
-                id={tile.id}
-                transform={translate(cellX(tile.col), cellY(tile.row))}
-                dragologyZIndex={1}
-                pointerEvents="none"
-              >
-                <rect
-                  width={CELL}
-                  height={CELL}
-                  rx={12}
-                  className="fill-brand-tint stroke-brand dark:fill-brand-tint-dark"
-                  strokeWidth={2}
-                  opacity={0}
-                />
-                <text
-                  x={CELL / 2}
-                  y={CELL / 2}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fontSize={30}
-                  fontWeight={700}
-                  className="pointer-events-none fill-neutral-900 dark:fill-neutral-50"
+            .map((tile) => {
+              const key = cellKey({ row: tile.row, col: tile.col });
+              const movable = !disabled && tile.id === placements[key];
+              return (
+                <g
+                  id={tile.id}
+                  transform={translate(cellX(tile.col), cellY(tile.row))}
+                  dragologyZIndex={1}
+                  pointerEvents={movable ? 'auto' : 'none'}
+                  dragologyOnDrag={
+                    movable
+                      ? () =>
+                          d
+                            .closest([
+                              d.dropTarget('rack', returnTile(view, tile.id)),
+                              d.fixed(view),
+                            ])
+                            .withFloating()
+                      : undefined
+                  }
                 >
-                  {tile.letter}
-                </text>
-              </g>
-            ))}
+                  <rect
+                    width={CELL}
+                    height={CELL}
+                    rx={12}
+                    className="fill-brand-tint stroke-brand dark:fill-brand-tint-dark"
+                    strokeWidth={2}
+                    opacity={0}
+                  />
+                  <text
+                    x={CELL / 2}
+                    y={CELL / 2}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={30}
+                    fontWeight={700}
+                    className="pointer-events-none fill-neutral-900 dark:fill-neutral-50"
+                  >
+                    {tile.letter}
+                  </text>
+                </g>
+              );
+            })}
 
           <g id="rack">
+            <rect
+              x={0}
+              y={rackY - 8}
+              width={baseWidth}
+              height={RACK_TILE + 16}
+              fill="#000000"
+              opacity={0}
+              pointerEvents="none"
+            />
             {rackTiles.map((tile) => {
               const index = rackTiles.findIndex((item) => item.id === tile.id);
               const x = rackStartX + index * (RACK_TILE + RACK_GAP);
@@ -223,7 +297,11 @@ export const DragBoard = ({
                       ? undefined
                       : () => {
                           const targets = puzzle.cells
-                            .filter((cell) => !cell.block)
+                            .filter(
+                              (cell) =>
+                                !cell.block &&
+                                letters[cell.row]?.[cell.col] === EMPTY
+                            )
                             .map((cell) =>
                               d.dropTarget(
                                 `cell-${cell.row}-${cell.col}`,
@@ -287,15 +365,7 @@ export const DragBoard = ({
       );
     };
     return Board;
-  }, [
-    puzzle,
-    cursor,
-    activeCells,
-    disabled,
-    onSelectCell,
-    baseWidth,
-    rackY,
-  ]);
+  }, []);
 
   return (
     <div className="mx-auto w-full max-w-[420px]">
@@ -312,10 +382,14 @@ export const DragBoard = ({
           height={baseHeight}
           onDropState={(next) => {
             for (const tile of next.tiles) {
-              if (tile.row < 0) continue;
               const before = state.tiles.find((item) => item.id === tile.id);
               if (!before) continue;
-              if (before.row === tile.row && before.col === tile.col) continue;
+              if (tile.row < 0 && before.row >= 0) {
+                onReturnTile(tile.id);
+                return;
+              }
+              if (tile.row < 0 || before.row === tile.row) continue;
+              if (before.col === tile.col) continue;
               onPlaceTile(tile.id, { row: tile.row, col: tile.col });
               return;
             }

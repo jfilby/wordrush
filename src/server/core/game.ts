@@ -1,23 +1,35 @@
 import { redis } from '@devvit/web/server';
-import { isRack, type LeaderboardRow, type RackTile } from '../../shared/api';
+import {
+  isRack,
+  type LeaderboardRow,
+  type OpponentView,
+  type RackTile,
+} from '../../shared/api';
 import type { Difficulty } from '../../shared/difficulty';
 import {
   EMPTY,
   RACK_SIZE,
-  completedWordBonus,
-  correctCells,
+  cellKey,
+  completedWordBonusOwned,
+  correctCellsOwned,
   drawRack,
   emptyGrid,
+  entryCorrect,
   isLetterGrid,
   isSolved,
   isValidGrid,
+  neededLetters,
   wrongCells,
+  type CellPos,
   type Crossword,
   type LetterGrid,
 } from '../../shared/crossword';
+import { takeAiTurn } from './ai';
 
 const PREFIX = 'reddword';
 const LEADERBOARD_SIZE = 10;
+const AI_ID = 'reddword-ai';
+const AI_NAME = 'Reddword AI';
 
 export type Attempt = {
   letters: string[];
@@ -35,6 +47,16 @@ export type TurnResult = {
   score: number;
   delta: number;
   returned: number;
+  opponent: OpponentView;
+};
+
+/** One board shared by both players, with per-cell and per-word ownership. */
+type Board = {
+  letters: string[];
+  owners: Record<string, string>;
+  completers: Record<string, string>;
+  /** Unissued solution letters; both racks draw from this one pool. */
+  inventory: string[];
 };
 
 let tileSequence = 0;
@@ -64,6 +86,8 @@ const attemptKey = (
   difficulty: Difficulty,
   userId: string
 ): string => `${PREFIX}:${postId}:${difficulty}:attempt:${userId}`;
+const boardKey = (postId: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${postId}:${difficulty}:board`;
 const scoresKey = (postId: string, difficulty: Difficulty): string =>
   `${PREFIX}:${postId}:${difficulty}:scores`;
 const namesKey = (postId: string, difficulty: Difficulty): string =>
@@ -78,6 +102,36 @@ const parseLetters = (raw: string | undefined, puzzle: Crossword): string[] => {
     // Corrupt storage: fall back to an empty grid.
   }
   return emptyGrid(puzzle);
+};
+
+const parseInventory = (raw: string | undefined): string[] => {
+  if (raw === undefined) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (isLetterGrid(parsed)) {
+      return parsed.filter((letter) => /^[A-Z]$/.test(letter));
+    }
+  } catch {
+    // Corrupt storage: start with an empty pool.
+  }
+  return [];
+};
+
+const parseMap = (raw: string | undefined): Record<string, string> => {
+  if (raw === undefined) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') result[key] = value;
+    }
+    return result;
+  } catch {
+    return {};
+  }
 };
 
 const positiveNumber = (raw: string | undefined): number | null => {
@@ -110,6 +164,117 @@ const parseRack = (raw: string | undefined): RackTile[] | null => {
   return null;
 };
 
+/** Shuffled solution letters for every cell that still needs one. */
+const initialInventory = (
+  puzzle: Crossword,
+  letters: LetterGrid
+): string[] => {
+  const needed = neededLetters(puzzle, letters);
+  return drawRack(puzzle, letters, needed.length);
+};
+
+const drawInventory = (
+  inventory: readonly string[],
+  count: number
+): { letters: string[]; remaining: string[] } => {
+  const taken = inventory.slice(0, Math.max(0, count));
+  return { letters: taken, remaining: inventory.slice(taken.length) };
+};
+
+const saveBoard = async (
+  postId: string,
+  difficulty: Difficulty,
+  board: Board
+): Promise<void> => {
+  await redis.hSet(boardKey(postId, difficulty), {
+    letters: JSON.stringify(board.letters),
+    owners: JSON.stringify(board.owners),
+    completers: JSON.stringify(board.completers),
+    inventory: JSON.stringify(board.inventory),
+  });
+};
+
+const loadBoard = async (
+  postId: string,
+  difficulty: Difficulty,
+  puzzle: Crossword,
+  fallback: LetterGrid
+): Promise<Board> => {
+  const stored = await redis.hGetAll(boardKey(postId, difficulty));
+  if (stored.letters !== undefined) {
+    return {
+      letters: parseLetters(stored.letters, puzzle),
+      owners: parseMap(stored.owners),
+      completers: parseMap(stored.completers),
+      inventory: parseInventory(stored.inventory),
+    };
+  }
+  const letters =
+    isLetterGrid(fallback) && isValidGrid(puzzle, fallback)
+      ? [...fallback]
+      : emptyGrid(puzzle);
+  const board: Board = {
+    letters,
+    owners: {},
+    completers: {},
+    inventory: initialInventory(puzzle, letters),
+  };
+  await saveBoard(postId, difficulty, board);
+  return board;
+};
+
+const scoreFor = (
+  puzzle: Crossword,
+  board: Board,
+  misses: number,
+  playerId: string
+): number =>
+  correctCellsOwned(puzzle, board.letters, board.owners, playerId) -
+  misses +
+  completedWordBonusOwned(
+    puzzle,
+    board.letters,
+    board.completers,
+    playerId
+  );
+
+/** Restores unsaved placements without overwriting letters already judged. */
+const overlayPending = (
+  letters: LetterGrid,
+  pending: Readonly<Record<string, string>>
+): string[] => {
+  const result = [...letters];
+  for (const [key, char] of Object.entries(pending)) {
+    const [row, col] = key.split(':').map(Number);
+    if (row === undefined || col === undefined) continue;
+    const line = result[row] ?? '';
+    if (line[col] !== EMPTY || !/^[A-Z]$/.test(char)) continue;
+    result[row] = line.slice(0, col) + char + line.slice(col + 1);
+  }
+  return result;
+};
+
+export const getOpponent = async (
+  postId: string,
+  difficulty: Difficulty
+): Promise<OpponentView> => {
+  const stored = await redis.hGetAll(attemptKey(postId, difficulty, AI_ID));
+  const placed = positiveNumber(stored.lastPlaced);
+  return {
+    username: AI_NAME,
+    score: scoreNumber(stored.score),
+    turn: positiveNumber(stored.turn) ?? 1,
+    lastMove:
+      placed === null
+        ? null
+        : {
+            placed,
+            completed: positiveNumber(stored.lastCompleted) ?? 0,
+            delta: scoreNumber(stored.lastDelta),
+          },
+  };
+};
+
 export const loadAttempt = async (
   postId: string,
   difficulty: Difficulty,
@@ -121,23 +286,34 @@ export const loadAttempt = async (
   const startedAt = positiveNumber(stored.startedAt);
   const turn = positiveNumber(stored.turn) ?? 1;
   const elapsedMs = positiveNumber(stored.elapsedMs);
-  const letters = parseLetters(stored.letters, puzzle);
-  const score =
-    correctCells(puzzle, letters) -
-    missesNumber(stored.misses) +
-    completedWordBonus(puzzle, letters);
+  let board = await loadBoard(
+    postId,
+    difficulty,
+    puzzle,
+    parseLetters(stored.letters, puzzle)
+  );
+  const letters = overlayPending(board.letters, parseMap(stored.pending));
+  const misses = missesNumber(stored.misses);
+  const score = scoreFor(puzzle, board, misses, userId);
   const storedRack = parseRack(stored.rack);
-  const rack = storedRack ?? drawRack(puzzle, letters, RACK_SIZE).map(makeTile);
+  let rack = storedRack;
+  if (rack === null) {
+    const draw = drawInventory(board.inventory, RACK_SIZE);
+    rack = draw.letters.map(makeTile);
+    board = { ...board, inventory: draw.remaining };
+    await saveBoard(postId, difficulty, board);
+  }
 
   if (startedAt === null) {
     const now = Date.now();
     await redis.hSet(key, {
       startedAt: String(now),
-      letters: JSON.stringify(letters),
+      letters: JSON.stringify(board.letters),
       rack: JSON.stringify(rack),
       turn: String(turn),
-      misses: String(missesNumber(stored.misses)),
+      misses: String(misses),
       score: String(score),
+      pending: '{}',
     });
     return { letters, rack, turn, score, startedAt: now, elapsedMs };
   }
@@ -152,19 +328,31 @@ export const loadAttempt = async (
   return { letters, rack, turn, score, startedAt, elapsedMs };
 };
 
+/** Saves unjudged placements separately from the shared board. */
 export const saveState = async (
   postId: string,
   difficulty: Difficulty,
   userId: string,
   letters: LetterGrid,
-  rack: readonly RackTile[]
+  rack: readonly RackTile[],
+  puzzle: Crossword
 ): Promise<void> => {
   const key = attemptKey(postId, difficulty, userId);
-  const completed = await redis.hGet(key, 'elapsedMs');
-  if (completed !== undefined) return;
+  if ((await redis.hGet(key, 'elapsedMs')) !== undefined) return;
+  const board = await loadBoard(postId, difficulty, puzzle, emptyGrid(puzzle));
+  const pending: Record<string, string> = {};
+  for (let row = 0; row < puzzle.size; row += 1) {
+    const line = letters[row] ?? '';
+    for (let col = 0; col < puzzle.size; col += 1) {
+      const char = line[col] ?? EMPTY;
+      if (char === (board.letters[row]?.[col] ?? EMPTY)) continue;
+      if (/^[A-Z]$/.test(char)) pending[cellKey({ row, col })] = char;
+    }
+  }
   await redis.hSet(key, {
     letters: JSON.stringify(letters),
     rack: JSON.stringify(rack),
+    pending: JSON.stringify(pending),
   });
 };
 
@@ -176,27 +364,171 @@ export const saveState = async (
 const reclaimWrongLetters = (
   puzzle: Crossword,
   letters: LetterGrid
-): { letters: string[]; returned: RackTile[] } => {
+): { letters: string[]; returned: RackTile[]; cleared: CellPos[] } => {
   const returned: RackTile[] = [];
-  const cleared = letters.map((line, row) =>
+  const cleared: CellPos[] = [];
+  const grid = letters.map((line, row) =>
     line
       .split('')
       .map((char, col) => {
         if (!/[A-Z]/.test(char)) return char;
         if (puzzle.solution[row]?.[col] === char) return char;
         returned.push(makeTile(char));
+        cleared.push({ row, col });
         return EMPTY;
       })
       .join('')
   );
-  return { letters: cleared, returned };
+  return { letters: grid, returned, cleared };
+};
+
+/** Attributes empty cells filled this move to the player who placed them. */
+const applyPlacements = (
+  board: Board,
+  letters: LetterGrid,
+  playerId: string
+): { letters: string[]; owners: Record<string, string> } => {
+  const owners = { ...board.owners };
+  const placed = [...board.letters];
+  for (let row = 0; row < board.letters.length; row += 1) {
+    for (let col = 0; col < (board.letters[row]?.length ?? 0); col += 1) {
+      const key = cellKey({ row, col });
+      const char = letters[row]?.[col] ?? EMPTY;
+      const previous = board.letters[row]?.[col] ?? EMPTY;
+      if (char === previous) continue;
+      // Occupied squares are locked; a stale client cannot overwrite them.
+      if (/[A-Z]/.test(previous)) continue;
+      if (!/[A-Z]/.test(char)) continue;
+      const line = placed[row] ?? '';
+      placed[row] = line.slice(0, col) + char + line.slice(col + 1);
+      owners[key] = playerId;
+    }
+  }
+  return { letters: placed, owners };
+};
+
+/** Credits a newly finished word to the player who filled its last cell. */
+const updateCompleters = (
+  puzzle: Crossword,
+  before: LetterGrid,
+  after: LetterGrid,
+  completers: Readonly<Record<string, string>>,
+  playerId: string
+): { completers: Record<string, string>; completed: string[] } => {
+  const next = { ...completers };
+  const completed: string[] = [];
+  for (const entry of puzzle.entries) {
+    const wasComplete = entryCorrect(puzzle, before, entry);
+    const isComplete = entryCorrect(puzzle, after, entry);
+    if (isComplete && !wasComplete) {
+      next[entry.key] = playerId;
+      completed.push(entry.key);
+    } else if (!isComplete && wasComplete) {
+      delete next[entry.key];
+    }
+  }
+  return { completers: next, completed };
+};
+
+const refillRack = (
+  rack: readonly RackTile[],
+  returned: readonly RackTile[],
+  inventory: readonly string[]
+): { rack: RackTile[]; inventory: string[] } => {
+  const room = Math.max(0, RACK_SIZE - rack.length - returned.length);
+  const draw = drawInventory(inventory, room);
+  return {
+    rack: [...rack, ...returned, ...draw.letters.map(makeTile)].slice(
+      0,
+      RACK_SIZE
+    ),
+    inventory: draw.remaining,
+  };
+};
+
+/** Judges one move and returns the board and player totals after it. */
+const judgeMove = (params: {
+  puzzle: Crossword;
+  board: Board;
+  letters: LetterGrid;
+  rack: readonly RackTile[];
+  playerId: string;
+  misses: number;
+  storedScore: number;
+}): {
+  board: Board;
+  rack: RackTile[];
+  misses: number;
+  score: number;
+  delta: number;
+  returned: number;
+  completed: string[];
+} => {
+  const { puzzle, board, letters, rack, playerId, misses, storedScore } =
+    params;
+  const applied = applyPlacements(board, letters, playerId);
+  const judged = reclaimWrongLetters(puzzle, applied.letters);
+  const owners = { ...applied.owners };
+  for (const cell of judged.cleared) delete owners[cellKey(cell)];
+  const completion = updateCompleters(
+    puzzle,
+    board.letters,
+    judged.letters,
+    board.completers,
+    playerId
+  );
+  const refill = refillRack(rack, judged.returned, board.inventory);
+  const nextBoard: Board = {
+    letters: judged.letters,
+    owners,
+    completers: completion.completers,
+    inventory: refill.inventory,
+  };
+  const nextMisses = misses + judged.returned.length;
+  const score = scoreFor(puzzle, nextBoard, nextMisses, playerId);
+  return {
+    board: nextBoard,
+    rack: refill.rack,
+    misses: nextMisses,
+    score,
+    delta: score - storedScore,
+    returned: judged.returned.length,
+    completed: completion.completed,
+  };
+};
+
+/** Gives the AI its first rack from the same pool as the player. */
+const loadAiState = async (
+  postId: string,
+  difficulty: Difficulty,
+  board: Board
+): Promise<{
+  stored: Record<string, string>;
+  rack: RackTile[];
+  board: Board;
+}> => {
+  const key = attemptKey(postId, difficulty, AI_ID);
+  const stored = await redis.hGetAll(key);
+  let rack = parseRack(stored.rack);
+  let nextBoard = board;
+  if (rack === null) {
+    const draw = drawInventory(board.inventory, RACK_SIZE);
+    rack = draw.letters.map(makeTile);
+    nextBoard = { ...board, inventory: draw.remaining };
+    await redis.hSet(key, {
+      rack: JSON.stringify(rack),
+      turn: '1',
+      misses: '0',
+      score: '0',
+    });
+  }
+  return { stored, rack, board: nextBoard };
 };
 
 /**
- * Judges the board: wrong letters come off it and go back into the rack, then
- * the rack tops up to five letters. Score is correct letters (+1 each), plus
- * the length of every fully filled entry, minus every wrong letter ever
- * placed. It derives from the board, so it cannot drift.
+ * Judges the player's move on the shared board, then lets the AI move on the
+ * updated board. Each player owns their correct letters and the words they
+ * complete, so both scores stay independent.
  */
 export const endTurn = async (params: {
   postId: string;
@@ -208,36 +540,88 @@ export const endTurn = async (params: {
 }): Promise<TurnResult | null> => {
   const { postId, difficulty, userId, puzzle, letters, rack } = params;
   const key = attemptKey(postId, difficulty, userId);
-  const completed = await redis.hGet(key, 'elapsedMs');
-  if (completed !== undefined) return null;
+  if ((await redis.hGet(key, 'elapsedMs')) !== undefined) return null;
 
   const stored = await redis.hGetAll(key);
+  let board = await loadBoard(
+    postId,
+    difficulty,
+    puzzle,
+    parseLetters(stored.letters, puzzle)
+  );
+  if (isSolved(puzzle, board.letters)) return null;
   const turn = (positiveNumber(stored.turn) ?? 1) + 1;
-  const board = reclaimWrongLetters(puzzle, letters);
-  const misses = missesNumber(stored.misses) + board.returned.length;
-  const score =
-    correctCells(puzzle, board.letters) -
-    misses +
-    completedWordBonus(puzzle, board.letters);
-  const delta = score - scoreNumber(stored.score);
-  const held = rack.length + board.returned.length;
-  const room = Math.max(0, RACK_SIZE - held);
-  const refill = drawRack(puzzle, board.letters, room).map(makeTile);
-  const nextRack = [...rack, ...board.returned, ...refill].slice(0, RACK_SIZE);
+
+  const human = judgeMove({
+    puzzle,
+    board,
+    letters,
+    rack,
+    playerId: userId,
+    misses: missesNumber(stored.misses),
+    storedScore: scoreNumber(stored.score),
+  });
+  board = human.board;
   await redis.hSet(key, {
     letters: JSON.stringify(board.letters),
-    rack: JSON.stringify(nextRack),
+    rack: JSON.stringify(human.rack),
     turn: String(turn),
-    misses: String(misses),
-    score: String(score),
+    misses: String(human.misses),
+    score: String(human.score),
+    pending: '{}',
   });
+
+  let opponent = await getOpponent(postId, difficulty);
+  if (!isSolved(puzzle, board.letters)) {
+    const ai = await loadAiState(postId, difficulty, board);
+    board = ai.board;
+    const move = takeAiTurn({
+      crossword: puzzle,
+      letters: board.letters,
+      rack: ai.rack,
+    });
+    const judgedAi = judgeMove({
+      puzzle,
+      board,
+      letters: move.letters,
+      rack: move.rack,
+      playerId: AI_ID,
+      misses: missesNumber(ai.stored.misses),
+      storedScore: scoreNumber(ai.stored.score),
+    });
+    board = judgedAi.board;
+    const aiTurn = (positiveNumber(ai.stored.turn) ?? 1) + 1;
+    await redis.hSet(attemptKey(postId, difficulty, AI_ID), {
+      letters: JSON.stringify(board.letters),
+      rack: JSON.stringify(judgedAi.rack),
+      turn: String(aiTurn),
+      misses: String(judgedAi.misses),
+      score: String(judgedAi.score),
+      lastPlaced: String(move.placed),
+      lastCompleted: String(judgedAi.completed.length),
+      lastDelta: String(judgedAi.delta),
+    });
+    opponent = {
+      username: AI_NAME,
+      score: judgedAi.score,
+      turn: aiTurn,
+      lastMove: {
+        placed: move.placed,
+        completed: judgedAi.completed.length,
+        delta: judgedAi.delta,
+      },
+    };
+  }
+  await saveBoard(postId, difficulty, board);
+
   return {
     letters: board.letters,
-    rack: nextRack,
+    rack: human.rack,
     turn,
-    score,
-    delta,
-    returned: board.returned.length,
+    score: human.score,
+    delta: human.delta,
+    returned: human.returned,
+    opponent,
   };
 };
 
@@ -246,7 +630,11 @@ export const restartAttempt = async (
   difficulty: Difficulty,
   userId: string
 ): Promise<void> => {
-  await redis.del(attemptKey(postId, difficulty, userId));
+  await redis.del(
+    attemptKey(postId, difficulty, userId),
+    attemptKey(postId, difficulty, AI_ID),
+    boardKey(postId, difficulty)
+  );
 };
 
 export const rankOf = async (
@@ -305,10 +693,28 @@ export const submitAttempt = async (params: {
     elapsedMs = Math.max(1, Date.now() - startedAt);
     const scores = scoresKey(postId, difficulty);
     const previous = await redis.zScore(scores, userId);
+    const board = await loadBoard(postId, difficulty, puzzle, letters);
+    const owners: Record<string, string> = { ...board.owners };
+    const completers: Record<string, string> = { ...board.completers };
+    for (const cell of puzzle.cells) {
+      if (!cell.block) owners[cellKey(cell)] = userId;
+    }
+    for (const entry of puzzle.entries) completers[entry.key] = userId;
+    const solved: Board = {
+      letters: [...letters],
+      owners,
+      completers,
+      inventory: board.inventory,
+    };
+    await saveBoard(postId, difficulty, solved);
     await redis.hSet(key, {
       letters: JSON.stringify(letters),
+      score: String(
+        scoreFor(puzzle, solved, missesNumber(stored.misses), userId)
+      ),
       elapsedMs: String(elapsedMs),
       completedAt: String(Date.now()),
+      pending: '{}',
     });
     await redis.hSet(namesKey(postId, difficulty), { [userId]: username });
     if (previous === undefined || elapsedMs < previous) {

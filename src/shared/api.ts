@@ -17,6 +17,18 @@ export type CompletionView = {
   rank: number | null;
 };
 
+/** Public summary of the AI opponent after its latest turn. */
+export type OpponentView = {
+  username: string;
+  score: number;
+  turn: number;
+  lastMove: {
+    placed: number;
+    completed: number;
+    delta: number;
+  } | null;
+};
+
 /** A draggable letter in the player's rack. */
 export type RackTile = {
   readonly id: string;
@@ -55,6 +67,7 @@ export type GameResponse = {
   username: string;
   completion: CompletionView | null;
   leaderboard: LeaderboardRow[];
+  opponent: OpponentView;
 };
 
 export type SaveLettersRequest = {
@@ -89,6 +102,7 @@ export type EndTurnResponse = {
   delta: number;
   /** How many wrong letters went back to the rack. */
   returned: number;
+  opponent: OpponentView;
 };
 
 export type SubmitRequest = {

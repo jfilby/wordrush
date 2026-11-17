@@ -41,6 +41,19 @@ describe('ui smoke', () => {
         disabled: false,
         onSelectCell: noop,
         onPlaceTile: noop,
+        onReturnTile: noop,
+      }),
+      h(DragBoard, {
+        puzzle,
+        letters: emptyGrid(puzzle),
+        rack: [],
+        placements: {},
+        cursor: null,
+        activeCells: new Set<string>(),
+        disabled: false,
+        onSelectCell: noop,
+        onPlaceTile: noop,
+        onReturnTile: noop,
       }),
     ];
     for (const tree of trees) {

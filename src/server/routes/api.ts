@@ -23,6 +23,7 @@ import {
 import {
   endTurn,
   getLeaderboard,
+  getOpponent,
   loadAttempt,
   rankOf,
   restartAttempt,
@@ -111,6 +112,7 @@ const gamePayload = async (
         ? null
         : { elapsedMs: attempt.elapsedMs, rank },
     leaderboard,
+    opponent: await getOpponent(postId, difficulty),
   };
 };
 
@@ -176,7 +178,8 @@ api.post('/game/letters', async (c) => {
     parsed.difficulty,
     userId,
     parsed.letters,
-    parsed.rack
+    parsed.rack,
+    puzzle
   );
   return c.json<SaveLettersResponse>({ type: 'saved' });
 });
@@ -217,6 +220,7 @@ api.post('/game/turn', async (c) => {
     score: result.score,
     delta: result.delta,
     returned: result.returned,
+    opponent: result.opponent,
   });
 });
 

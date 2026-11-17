@@ -4,6 +4,7 @@ import type {
   ErrorResponse,
   GameResponse,
   LeaderboardRow,
+  OpponentView,
   RackTile,
   SubmitResponse,
 } from '../../shared/api';
@@ -14,7 +15,13 @@ import type {
   EntryView,
   PuzzleView,
 } from '../../shared/crossword';
-import { BLOCK, EMPTY, cellKey, orderedEntries } from '../../shared/crossword';
+import {
+  BLOCK,
+  EMPTY,
+  RACK_SIZE,
+  cellKey,
+  orderedEntries,
+} from '../../shared/crossword';
 import { DEFAULT_DIFFICULTY, type Difficulty } from '../../shared/difficulty';
 
 export type Cursor = CellPos & { direction: Direction };
@@ -42,6 +49,7 @@ type State = {
   username: string;
   completion: { elapsedMs: number; rank: number | null } | null;
   leaderboard: LeaderboardRow[];
+  opponent: OpponentView;
   notice: string | null;
   submitting: boolean;
   endingTurn: boolean;
@@ -64,6 +72,12 @@ const initialState: State = {
   username: '',
   completion: null,
   leaderboard: [],
+  opponent: {
+    username: 'Reddword AI',
+    score: 0,
+    turn: 1,
+    lastMove: null,
+  },
   notice: null,
   submitting: false,
   endingTurn: false,
@@ -154,6 +168,7 @@ const stateFromGame = (data: GameResponse): State => ({
   username: data.username,
   completion: data.completion,
   leaderboard: data.leaderboard,
+  opponent: data.opponent,
   notice: null,
   submitting: false,
   endingTurn: false,
@@ -338,6 +353,31 @@ export const useGame = () => {
     [index]
   );
 
+  /** Returns a tile placed this turn to the rack before judgment. */
+  const returnTile = useCallback((tileId: string) => {
+    setState((prev) => {
+      if (prev.completion || prev.rack.length >= RACK_SIZE) return prev;
+      const match = Object.entries(prev.placements).find(
+        ([, id]) => id === tileId
+      );
+      const key = match?.[0];
+      if (!key) return prev;
+      const [row, col] = key.split(':').map(Number);
+      if (row === undefined || col === undefined) return prev;
+      const letter = prev.letters[row]?.[col] ?? EMPTY;
+      if (letter === EMPTY || letter === BLOCK) return prev;
+      const placements = { ...prev.placements };
+      delete placements[key];
+      return {
+        ...prev,
+        letters: withLetter(prev.letters, { row, col }, EMPTY),
+        rack: [...prev.rack, { id: tileId, letter }],
+        placements,
+        notice: null,
+      };
+    });
+  }, []);
+
   const nextEntry = useCallback(
     (offset: number) => {
       setState((prev) => {
@@ -391,6 +431,7 @@ export const useGame = () => {
           turn: data.turn,
           score: data.score,
           lastTurn: { delta: data.delta, returned: data.returned },
+          opponent: data.opponent,
           endingTurn: false,
         }));
       } else {
@@ -569,6 +610,7 @@ export const useGame = () => {
     nextEntry,
     toggleDirection,
     placeTile,
+    returnTile,
     endTurn,
     restart,
   };

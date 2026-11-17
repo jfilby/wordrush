@@ -2,14 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   EndTurnResponse,
   GameResponse,
+  RackTile,
   SaveLettersResponse,
   SubmitResponse,
 } from '../../shared/api';
-import {
-  EMPTY,
-  buildCrossword,
-  type CellPos,
-} from '../../shared/crossword';
+import { buildCrossword, type CellPos } from '../../shared/crossword';
 import { PUZZLES } from '../data/puzzles';
 
 const mock = vi.hoisted(() => {
@@ -116,6 +113,8 @@ import { api } from './api';
 const firstSpec = PUZZLES[0];
 if (!firstSpec) throw new Error('Seed puzzles are missing');
 const puzzle = buildCrossword(firstSpec);
+const AI_KEY = 'reddword:t3_test:easy:attempt:reddword-ai';
+const BOARD_KEY = 'reddword:t3_test:easy:board';
 
 const getGame = async (difficulty = 'easy'): Promise<GameResponse> => {
   const response = await api.request(`/game?difficulty=${difficulty}`);
@@ -245,8 +244,8 @@ describe('game API', () => {
   it('judges each turn and keeps a running score', async () => {
     const game = await getGame();
     const whites = puzzle.cells.filter((cell) => !cell.block);
-    const [first, second, third] = whites;
-    if (!first || !second || !third) throw new Error('puzzle too small');
+    const [first, second] = whites;
+    if (!first || !second) throw new Error('puzzle too small');
 
     // Two correct letters, autosaved before the turn ends.
     const placed = setChar(
@@ -263,24 +262,23 @@ describe('game API', () => {
       letters: placed,
       rack: game.rack,
     });
-    expect(judged).toMatchObject({
-      letters: placed,
-      turn: 2,
-      score: 2,
-      delta: 2,
-      returned: 0,
-    });
+    expect(judged).toMatchObject({ turn: 2, score: 2, delta: 2, returned: 0 });
+    expect(judged.letters[first.row]?.[first.col]).toBe(answerAt(first));
+    expect(judged.letters[second.row]?.[second.col]).toBe(answerAt(second));
 
     // One wrong letter on the next turn goes back into the rack.
-    const answer = answerAt(third);
-    const wrongLetter = answer === 'Z' ? 'Y' : 'Z';
-    const wrong = setChar(placed, third, wrongLetter);
+    const empty = puzzle.cells.find(
+      (cell) => !cell.block && judged.letters[cell.row]?.[cell.col] === '.'
+    );
+    if (!empty) throw new Error('no empty square left');
+    const wrongLetter = 'Z';
+    const wrong = setChar(judged.letters, empty, wrongLetter);
     const scored = await postJson<EndTurnResponse>('/game/turn', {
       letters: wrong,
       rack: [],
     });
     expect(scored).toMatchObject({ turn: 3, score: 1, delta: -1, returned: 1 });
-    expect(scored.letters[third.row]?.[third.col]).toBe(EMPTY);
+    expect(scored.letters.join('')).not.toContain(wrongLetter);
     expect(scored.rack.map((tile) => tile.letter)).toContain(wrongLetter);
     expect(scored.rack).toHaveLength(5);
     expect(new Set(scored.rack.map((tile) => tile.id)).size).toBe(5);
@@ -294,7 +292,7 @@ describe('game API', () => {
 
     const reloaded = await getGame();
     expect(reloaded.score).toBe(1);
-    expect(reloaded.letters).toEqual(scored.letters);
+    expect(reloaded.letters).toEqual(again.letters);
 
     const restarted = await postJson<GameResponse>('/game/restart', {});
     expect(restarted.score).toBe(0);
@@ -304,6 +302,18 @@ describe('game API', () => {
     const game = await getGame();
     const across = puzzle.entries.find((entry) => entry.key === 'across-1');
     if (!across) throw new Error('entry missing');
+    // Keep the AI away from BAD so the human completes it.
+    const ai = mock.hashes.get(AI_KEY) ?? new Map<string, string>();
+    ai.set(
+      'rack',
+      JSON.stringify(
+        'MONEY'.split('').map((letter, index) => ({
+          id: `ai-${index}`,
+          letter,
+        }))
+      )
+    );
+    mock.hashes.set(AI_KEY, ai);
 
     let letters = game.letters;
     for (const cell of across.cells.slice(0, 2)) {
@@ -317,14 +327,14 @@ describe('game API', () => {
 
     const last = across.cells[2];
     if (!last) throw new Error('entry too short');
-    letters = setChar(letters, last, answerAt(last));
+    letters = setChar(partial.letters, last, answerAt(last));
     const complete = await postJson<EndTurnResponse>('/game/turn', {
       letters,
       rack: partial.rack,
     });
     // Three letters (+3) plus the completed BAD entry (+3).
     expect(complete).toMatchObject({ score: 6, delta: 4, returned: 0 });
-    expect(complete.letters).toEqual(letters);
+    expect(complete.letters[last.row]?.[last.col]).toBe(answerAt(last));
 
     const again = await postJson<EndTurnResponse>('/game/turn', {
       letters: complete.letters,
@@ -332,6 +342,88 @@ describe('game API', () => {
     });
     expect(again).toMatchObject({ score: 6, delta: 0 });
     expect((await getGame()).score).toBe(6);
+  });
+
+  it('does not let a player replace a letter already on the grid', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    const placed = setChar(game.letters, white, answerAt(white));
+
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: placed,
+      rack: game.rack,
+    });
+
+    const wrongLetter = answerAt(white) === 'Z' ? 'Y' : 'Z';
+    const overwritten = setChar(placed, white, wrongLetter);
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: overwritten,
+      rack: [],
+    });
+
+    expect(ended.letters[white.row]?.[white.col]).toBe(answerAt(white));
+    expect(ended).toMatchObject({ score: 1, returned: 0 });
+  });
+
+  it('lets the AI move on the shared board after a turn', async () => {
+    const game = await getGame();
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: game.letters,
+      rack: game.rack,
+    });
+
+    expect(ended.opponent).toMatchObject({
+      username: 'Reddword AI',
+      turn: 2,
+    });
+    const move = ended.opponent.lastMove;
+    if (!move) throw new Error('AI did not move');
+    expect(move.placed).toBeGreaterThanOrEqual(1);
+    expect(move.placed).toBeLessThanOrEqual(5);
+    expect(ended.opponent.score).toBeGreaterThan(0);
+    expect(ended.letters.join('').replace(/[^A-Z]/g, '').length).toBeGreaterThan(
+      0
+    );
+    expect((await getGame()).opponent).toEqual(ended.opponent);
+  });
+
+  it('keeps AI and player scores independent on a shared board', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    const placed = setChar(game.letters, white, answerAt(white));
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: placed,
+      rack: game.rack,
+    });
+
+    expect(ended.score).toBe(1);
+    expect(ended.letters[white.row]?.[white.col]).toBe(answerAt(white));
+    expect(ended.letters.join('').replace(/[^A-Z]/g, '').length).toBeGreaterThan(
+      1
+    );
+    expect((await getGame()).score).toBe(1);
+  });
+
+  it('restarts the shared board and AI with the player', async () => {
+    const game = await getGame();
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: game.letters,
+      rack: game.rack,
+    });
+    expect((await getGame()).opponent.lastMove).not.toBeNull();
+
+    const restarted = await postJson<GameResponse>('/game/restart', {});
+
+    expect(restarted.letters).toEqual(game.letters);
+    expect(restarted.opponent).toMatchObject({
+      score: 0,
+      turn: 1,
+      lastMove: null,
+    });
   });
 
   it('takes wrong letters off the board and back into the rack', async () => {
@@ -353,8 +445,6 @@ describe('game API', () => {
     });
 
     expect(judged).toMatchObject({ returned: 2, delta: -1, score: -1 });
-    expect(judged.letters[first.row]?.[first.col]).toBe(EMPTY);
-    expect(judged.letters[second.row]?.[second.col]).toBe(EMPTY);
     expect(judged.letters[third.row]?.[third.col]).toBe(answerAt(third));
     expect(judged.rack.filter((tile) => tile.letter === 'Z')).toHaveLength(2);
     expect(judged.rack).toHaveLength(5);
@@ -371,11 +461,11 @@ describe('game API', () => {
     const white = puzzle.cells.find((cell) => !cell.block);
     if (!white) throw new Error('puzzle too small');
 
-    // A wrong letter that was already saved on the board.
+    // A wrong letter that was already committed to the shared board.
     const saved = setChar(game.letters, white, 'Z');
-    const attempt = mock.hashes.get('reddword:t3_test:easy:attempt:u1');
-    if (!attempt) throw new Error('attempt missing');
-    attempt.set('letters', JSON.stringify(saved));
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('letters', JSON.stringify(saved));
 
     const judged = await postJson<EndTurnResponse>('/game/turn', {
       letters: saved,
@@ -383,7 +473,6 @@ describe('game API', () => {
     });
 
     expect(judged).toMatchObject({ delta: -1, returned: 1, score: -1 });
-    expect(judged.letters[white.row]?.[white.col]).toBe(EMPTY);
     expect(judged.rack.map((tile) => tile.letter)).toContain('Z');
   });
 
@@ -412,9 +501,13 @@ describe('game API', () => {
     expect((await getGame()).score).toBe(2);
   });
 
-  it('draws the next rack from letters still needed', async () => {
+  it('draws the last rack from the shared inventory', async () => {
+    await getGame();
     const almost = [...puzzle.solution];
     almost[0] = '#.AD#';
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('inventory', JSON.stringify(['B']));
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters: almost,
@@ -422,6 +515,47 @@ describe('game API', () => {
     });
 
     expect(ended.rack.map((tile) => tile.letter)).toEqual(['B']);
+    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual([]);
+  });
+
+  it('shares one letter inventory between player and AI', async () => {
+    const game = await getGame();
+    const total = puzzle.cells.filter((cell) => !cell.block).length;
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: game.letters,
+      rack: game.rack,
+    });
+    const aiHash = mock.hashes.get(AI_KEY);
+    if (!aiHash) throw new Error('AI attempt missing');
+
+    const inventory = JSON.parse(board.get('inventory') ?? '[]') as string[];
+    const aiRack = JSON.parse(aiHash.get('rack') ?? '[]') as RackTile[];
+    const placed = ended.letters.join('').replace(/[^A-Z]/g, '').length;
+
+    expect(inventory.length + ended.rack.length + aiRack.length + placed).toBe(
+      total
+    );
+  });
+
+  it('never issues more letters than the squares left', async () => {
+    await getGame();
+    const almost = [...puzzle.solution];
+    almost[0] = '#B..#';
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('letters', JSON.stringify(almost));
+    board.set('inventory', JSON.stringify(['A', 'D']));
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: almost,
+      rack: [],
+    });
+
+    expect(ended.rack.map((tile) => tile.letter)).toEqual(['A', 'D']);
+    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual([]);
   });
 
   it('restarts an attempt without clearing leaderboard scores', async () => {
