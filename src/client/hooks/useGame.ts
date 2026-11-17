@@ -15,6 +15,7 @@ import type {
   PuzzleView,
 } from '../../shared/crossword';
 import { BLOCK, EMPTY, cellKey, orderedEntries } from '../../shared/crossword';
+import { DEFAULT_DIFFICULTY, type Difficulty } from '../../shared/difficulty';
 
 export type Cursor = CellPos & { direction: Direction };
 
@@ -26,6 +27,7 @@ type PuzzleIndex = {
 type State = {
   status: 'loading' | 'ready' | 'error';
   error: string | null;
+  difficulty: Difficulty;
   puzzle: PuzzleView | null;
   letters: string[];
   rack: RackTile[];
@@ -49,6 +51,7 @@ type State = {
 const initialState: State = {
   status: 'loading',
   error: null,
+  difficulty: DEFAULT_DIFFICULTY,
   puzzle: null,
   letters: [],
   rack: [],
@@ -138,6 +141,7 @@ const prunePlacements = (
 const stateFromGame = (data: GameResponse): State => ({
   status: 'ready',
   error: null,
+  difficulty: data.difficulty,
   puzzle: data.puzzle,
   letters: data.letters,
   rack: data.rack,
@@ -168,22 +172,32 @@ export const useGame = () => {
     let cancelled = false;
     const load = async () => {
       try {
-        const response = await fetch('/api/game');
+        const response = await fetch(
+          `/api/game?difficulty=${state.difficulty}`
+        );
         const data: GameResponse | ErrorResponse = await response.json();
         if (cancelled) return;
         if (data.type !== 'game') {
-          setState({ ...initialState, status: 'error', error: data.message });
+          setState({
+            ...initialState,
+            difficulty: state.difficulty,
+            status: 'error',
+            error: data.message,
+          });
           return;
         }
         savedRef.current = `${data.letters.join('/')}|${rackSnapshot(
           data.rack
         )}`;
+        submittedRef.current = '';
+        setNow(Date.now());
         setState(stateFromGame(data));
       } catch (error) {
         if (cancelled) return;
         console.error('Failed to load crossword', error);
         setState({
           ...initialState,
+          difficulty: state.difficulty,
           status: 'error',
           error: 'Could not load the puzzle. Try refreshing.',
         });
@@ -193,13 +207,24 @@ export const useGame = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [state.difficulty]);
 
   useEffect(() => {
     if (state.status !== 'ready' || state.completion) return;
     const id = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(id);
   }, [state.status, state.completion]);
+
+  /** Switches tiers; the load effect then fetches that tier's attempt. */
+  const selectDifficulty = useCallback((next: Difficulty) => {
+    savedRef.current = '';
+    submittedRef.current = '';
+    setState((prev) =>
+      prev.difficulty === next
+        ? prev
+        : { ...initialState, difficulty: next, username: prev.username }
+    );
+  }, []);
 
   // Persist progress after a short idle period.
   useEffect(() => {
@@ -211,13 +236,23 @@ export const useGame = () => {
       void fetch('/api/game/letters', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ letters: state.letters, rack: state.rack }),
+        body: JSON.stringify({
+          difficulty: state.difficulty,
+          letters: state.letters,
+          rack: state.rack,
+        }),
       }).catch((error: unknown) => {
         console.error('Failed to save progress', error);
       });
     }, 600);
     return () => clearTimeout(timer);
-  }, [state.letters, state.rack, state.status, state.completion]);
+  }, [
+    state.letters,
+    state.rack,
+    state.difficulty,
+    state.status,
+    state.completion,
+  ]);
 
   const selectCell = useCallback(
     (pos: CellPos) => {
@@ -337,7 +372,11 @@ export const useGame = () => {
       const response = await fetch('/api/game/turn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ letters: state.letters, rack: state.rack }),
+        body: JSON.stringify({
+          difficulty: state.difficulty,
+          letters: state.letters,
+          rack: state.rack,
+        }),
       });
       const data: EndTurnResponse | ErrorResponse = await response.json();
       if (data.type === 'turn') {
@@ -375,6 +414,7 @@ export const useGame = () => {
     state.endingTurn,
     state.letters,
     state.rack,
+    state.difficulty,
   ]);
 
   const restart = useCallback(async () => {
@@ -388,7 +428,11 @@ export const useGame = () => {
     }
     setState((prev) => ({ ...prev, restarting: true, notice: null }));
     try {
-      const response = await fetch('/api/game/restart', { method: 'POST' });
+      const response = await fetch('/api/game/restart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ difficulty: state.difficulty }),
+      });
       const data: GameResponse | ErrorResponse = await response.json();
       if (data.type !== 'game') {
         setState((prev) => ({
@@ -409,7 +453,13 @@ export const useGame = () => {
         notice: 'Could not restart. Try again.',
       }));
     }
-  }, [state.status, state.restarting, state.submitting, state.endingTurn]);
+  }, [
+    state.status,
+    state.restarting,
+    state.submitting,
+    state.endingTurn,
+    state.difficulty,
+  ]);
 
   const submit = useCallback(async () => {
     if (!state.puzzle || state.completion || state.submitting) return;
@@ -422,7 +472,10 @@ export const useGame = () => {
       const response = await fetch('/api/game/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ letters: state.letters }),
+        body: JSON.stringify({
+          difficulty: state.difficulty,
+          letters: state.letters,
+        }),
       });
       const data: SubmitResponse | ErrorResponse = await response.json();
       if (data.type === 'solved') {
@@ -456,7 +509,13 @@ export const useGame = () => {
         notice: 'Could not submit. Try again.',
       }));
     }
-  }, [state.puzzle, state.completion, state.submitting, state.letters]);
+  }, [
+    state.puzzle,
+    state.completion,
+    state.submitting,
+    state.letters,
+    state.difficulty,
+  ]);
 
   const filledSnapshot =
     state.status === 'ready' &&
@@ -504,6 +563,7 @@ export const useGame = () => {
       !state.restarting &&
       !state.submitting &&
       !state.endingTurn,
+    selectDifficulty,
     selectCell,
     selectEntry,
     nextEntry,

@@ -4,6 +4,11 @@ import { StrictMode, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CellPos } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
+import {
+  DIFFICULTIES,
+  DIFFICULTY_LABELS,
+  GRID_SIZES,
+} from '../shared/difficulty';
 import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
 import { Leaderboard } from './components/Leaderboard';
@@ -75,6 +80,12 @@ export const App = () => {
           </div>
           <div className="flex items-center gap-1.5">
             <span
+              aria-label="Difficulty"
+              className="rounded-md bg-neutral-100 px-2 py-1 text-xs font-semibold dark:bg-neutral-800"
+            >
+              {DIFFICULTY_LABELS[puzzle.difficulty]}
+            </span>
+            <span
               aria-label="Elapsed time"
               className="rounded-md bg-brand-tint px-2 py-1 font-mono text-sm font-semibold tabular-nums text-brand dark:bg-brand-tint-dark dark:text-orange-300"
             >
@@ -94,6 +105,26 @@ export const App = () => {
             </span>
           </div>
         </header>
+
+        <div
+          role="group"
+          aria-label="Difficulty"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {DIFFICULTIES.map((tier) => (
+            <Button
+              key={tier}
+              variant={game.difficulty === tier ? 'primary' : 'secondary'}
+              onClick={() => game.selectDifficulty(tier)}
+              className="px-3 py-1.5 text-xs"
+            >
+              {DIFFICULTY_LABELS[tier]}
+              <span className="opacity-70">
+                {GRID_SIZES[tier]}x{GRID_SIZES[tier]}
+              </span>
+            </Button>
+          ))}
+        </div>
 
         {game.completion && (
           <Alert tone="success">
@@ -173,7 +204,10 @@ export const App = () => {
               activeKey={game.currentEntry?.key ?? null}
               onSelect={game.selectEntry}
             />
-            <Leaderboard rows={game.leaderboard} />
+            <Leaderboard
+              rows={game.leaderboard}
+              label={`${DIFFICULTY_LABELS[puzzle.difficulty]} solves`}
+            />
           </div>
         </div>
       </main>

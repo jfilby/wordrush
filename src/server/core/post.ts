@@ -1,8 +1,8 @@
 import { reddit } from '@devvit/web/server';
-import type { Crossword } from '../../shared/crossword';
 
-export const createPost = async (puzzle: Crossword) =>
+/** One post hosts every difficulty; puzzles are derived from its id. */
+export const createPost = async () =>
   await reddit.submitCustomPost({
-    title: `${puzzle.title} — Reddword`,
-    postData: { puzzleId: puzzle.id },
+    title: 'Reddword — Crossword Race',
+    postData: {},
   });

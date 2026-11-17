@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { buildCrossword } from '../shared/crossword';
+import { buildCrossword, emptyGrid } from '../shared/crossword';
 import { testPuzzleSpec } from './testPuzzle';
 
 const puzzle = buildCrossword(testPuzzleSpec);
@@ -12,7 +12,7 @@ vi.mock('./hooks/useGame', () => ({
     status: 'ready',
     error: null,
     puzzle,
-    letters: ['.....', '.....', '.....', '.....', '.....'],
+    letters: emptyGrid(puzzle),
     rack: [{ id: 'r1', letter: 'A' }],
     placements: {},
     turn: 1,
@@ -49,6 +49,6 @@ describe('App', () => {
       await import('./game');
     });
     expect(document.body.textContent).toContain(puzzle.title);
-    expect(document.body.textContent).toContain('Fastest solves');
+    expect(document.body.textContent).toContain('Easy solves');
   });
 });

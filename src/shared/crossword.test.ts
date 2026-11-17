@@ -18,6 +18,7 @@ const spec = (overrides: Partial<PuzzleSpec> = {}): PuzzleSpec => ({
   id: 'test',
   title: 'Test',
   author: 'Editor',
+  difficulty: 'easy',
   rows: ['CAT', 'ARE', 'TEA'],
   clues: {
     across: { 1: 'Feline', 4: 'Exist', 5: 'Brewed drink' },

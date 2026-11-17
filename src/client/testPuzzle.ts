@@ -4,6 +4,7 @@ export const testPuzzleSpec: PuzzleSpec = {
   id: 'small-talk',
   title: 'Small Talk',
   author: 'Reddword',
+  difficulty: 'easy',
   rows: ['#BAD#', 'MONEY', 'EAGLE', 'TREAT', '#DRY#'],
   clues: {
     across: {

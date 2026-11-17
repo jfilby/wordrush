@@ -9,12 +9,14 @@ import {
   toPuzzleView,
   type PuzzleSpec,
 } from '../../shared/crossword';
+import { isDifficulty } from '../../shared/difficulty';
 import { useGame } from './useGame';
 
 const spec: PuzzleSpec = {
   id: 'test',
   title: 'Test',
   author: 'Test',
+  difficulty: 'easy',
   rows: ['CAT', 'ARE', 'TEA'],
   clues: {
     across: { 1: 'Feline', 4: 'Exist', 5: 'Brewed drink' },
@@ -38,9 +40,11 @@ const json = (body: unknown): Response =>
 /** The parts of the hook this test drives. */
 type GameView = {
   status: 'loading' | 'ready' | 'error';
+  difficulty: string;
   letters: string[];
   score: number;
   placeTile: (tileId: string, pos: CellPos) => void;
+  selectDifficulty: (difficulty: 'easy' | 'medium' | 'hard') => void;
   endTurn: () => Promise<void>;
 };
 
@@ -57,7 +61,8 @@ const Probe = () => {
 describe('useGame', () => {
   let container: HTMLDivElement;
   let root: Root;
-  let turns: { letters: string[]; rack: RackTile[] }[];
+  let turns: { difficulty: string; letters: string[]; rack: RackTile[] }[];
+  let loads: string[];
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -65,9 +70,11 @@ describe('useGame', () => {
     document.body.append(container);
     root = createRoot(container);
     turns = [];
+    loads = [];
 
     const loaded: GameResponse = {
       type: 'game',
+      difficulty: 'easy',
       puzzle: toPuzzleView(crossword),
       letters: ['...', '...', '...'],
       rack: makeRack(),
@@ -84,10 +91,18 @@ describe('useGame', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url.endsWith('/api/game')) return json(loaded);
+        if (url.startsWith('/api/game?')) {
+          loads.push(url);
+          const requested = new URL(url, 'http://localhost').searchParams.get(
+            'difficulty'
+          );
+          const difficulty = isDifficulty(requested) ? requested : 'easy';
+          return json({ ...loaded, difficulty });
+        }
         if (url.endsWith('/api/game/letters')) return json({ type: 'saved' });
         if (url.endsWith('/api/game/turn')) {
           const body = JSON.parse(String(init?.body)) as {
+            difficulty: string;
             letters: string[];
             rack: RackTile[];
           };
@@ -145,5 +160,26 @@ describe('useGame', () => {
     });
     expect(game?.score).toBe(2);
     expect(turns[1]?.letters).toEqual(['CA.', '...', '...']);
+  });
+
+  it('loads the chosen difficulty on every game request', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    expect(loads[0]).toContain('difficulty=easy');
+
+    await act(async () => {
+      game?.selectDifficulty('hard');
+    });
+    await settle();
+    expect(game?.difficulty).toBe('hard');
+    expect(loads[1]).toContain('difficulty=hard');
+
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    await act(async () => {
+      await game?.endTurn();
+    });
+    expect(turns.at(-1)?.difficulty).toBe('hard');
   });
 });

@@ -1,3 +1,5 @@
+import type { Difficulty } from './difficulty';
+
 export type Direction = 'across' | 'down';
 
 export type CellPos = {
@@ -25,6 +27,7 @@ export type PuzzleView = {
   readonly id: string;
   readonly title: string;
   readonly author: string;
+  readonly difficulty: Difficulty;
   readonly size: number;
   readonly cells: readonly CellView[];
   readonly entries: readonly EntryView[];
@@ -35,6 +38,7 @@ export type PuzzleSpec = {
   readonly id: string;
   readonly title: string;
   readonly author: string;
+  readonly difficulty: Difficulty;
   /** Rows of `A`-`Z` letters and `#` blocks, all the same length. */
   readonly rows: readonly string[];
   readonly clues: {
@@ -161,6 +165,7 @@ export const buildCrossword = (spec: PuzzleSpec): Crossword => {
     id: spec.id,
     title: spec.title,
     author: spec.author,
+    difficulty: spec.difficulty,
     size,
     cells,
     entries,
@@ -173,6 +178,7 @@ export const toPuzzleView = (crossword: Crossword): PuzzleView => ({
   id: crossword.id,
   title: crossword.title,
   author: crossword.author,
+  difficulty: crossword.difficulty,
   size: crossword.size,
   cells: crossword.cells,
   entries: crossword.entries,

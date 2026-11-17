@@ -3,6 +3,7 @@ import {
   type CellPos,
   type PuzzleView,
 } from './crossword';
+import type { Difficulty } from './difficulty';
 
 export type LeaderboardRow = {
   rank: number;
@@ -39,6 +40,7 @@ export const isRack = (value: unknown): value is RackTile[] =>
 
 export type GameResponse = {
   type: 'game';
+  difficulty: Difficulty;
   puzzle: PuzzleView;
   /** Rows of `A`-`Z` letters, `.` empty, `#` block. */
   letters: string[];
@@ -56,8 +58,13 @@ export type GameResponse = {
 };
 
 export type SaveLettersRequest = {
+  difficulty: Difficulty;
   letters: string[];
   rack: RackTile[];
+};
+
+export type RestartRequest = {
+  difficulty: Difficulty;
 };
 
 export type SaveLettersResponse = {
@@ -65,6 +72,7 @@ export type SaveLettersResponse = {
 };
 
 export type EndTurnRequest = {
+  difficulty: Difficulty;
   letters: string[];
   rack: RackTile[];
 };
@@ -84,6 +92,7 @@ export type EndTurnResponse = {
 };
 
 export type SubmitRequest = {
+  difficulty: Difficulty;
   letters: string[];
 };
 

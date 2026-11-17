@@ -91,7 +91,7 @@ const mock = vi.hoisted(() => {
     loid: string | undefined;
   } = {
     postId: 't3_test',
-    postData: { puzzleId: 'small-talk' },
+    postData: { puzzleId: 'small-talk', difficulty: 'easy' },
     userId: 'u1',
     username: 'alice',
     loid: undefined,
@@ -117,17 +117,20 @@ const firstSpec = PUZZLES[0];
 if (!firstSpec) throw new Error('Seed puzzles are missing');
 const puzzle = buildCrossword(firstSpec);
 
-const getGame = async (): Promise<GameResponse> => {
-  const response = await api.request('/game');
+const getGame = async (difficulty = 'easy'): Promise<GameResponse> => {
+  const response = await api.request(`/game?difficulty=${difficulty}`);
   expect(response.status).toBe(200);
   return await response.json();
 };
 
-const postJson = async <T>(path: string, body: unknown): Promise<T> => {
+const postJson = async <T>(
+  path: string,
+  body: Record<string, unknown>
+): Promise<T> => {
   const response = await api.request(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ difficulty: 'easy', ...body }),
   });
   expect(response.status).toBe(200);
   return await response.json();
@@ -161,6 +164,17 @@ afterEach(() => {
 });
 
 describe('game API', () => {
+  it('serves the grid size for the requested difficulty', async () => {
+    const tiers: readonly string[] = ['medium', 'hard'];
+    for (const difficulty of tiers) {
+      const size = difficulty === 'medium' ? 7 : 9;
+      const game = await getGame(difficulty);
+      expect(game.puzzle.difficulty).toBe(difficulty);
+      expect(game.puzzle.size).toBe(size);
+      expect(game.letters).toHaveLength(size);
+    }
+  });
+
   it('starts an attempt without leaking answers', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
@@ -325,7 +339,7 @@ describe('game API', () => {
 
     // A wrong letter that was already saved on the board.
     const saved = setChar(game.letters, white, 'Z');
-    const attempt = mock.hashes.get('reddword:t3_test:attempt:u1');
+    const attempt = mock.hashes.get('reddword:t3_test:easy:attempt:u1');
     if (!attempt) throw new Error('attempt missing');
     attempt.set('letters', JSON.stringify(saved));
 
@@ -357,7 +371,7 @@ describe('game API', () => {
     expect(ended.score).toBe(2);
 
     // A stale stored total must not win over the letters on the board.
-    const attempt = mock.hashes.get('reddword:t3_test:attempt:u1');
+    const attempt = mock.hashes.get('reddword:t3_test:easy:attempt:u1');
     if (!attempt) throw new Error('attempt missing');
     attempt.set('score', '0');
 
@@ -406,7 +420,8 @@ describe('game API', () => {
       letters: wrong,
     });
     expect(rejected).toMatchObject({ type: 'incorrect' });
-    expect(await getGame()).toMatchObject({ completion: null });
+    const after = await getGame();
+    expect(after).toMatchObject({ completion: null });
   });
 
   it('times solves and ranks the leaderboard', async () => {

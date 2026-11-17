@@ -4,12 +4,13 @@ import { Card, SectionTitle } from './ui';
 
 type Props = {
   rows: readonly LeaderboardRow[];
+  label?: string;
 };
 
-export const Leaderboard = ({ rows }: Props) => (
+export const Leaderboard = ({ rows, label = 'Fastest solves' }: Props) => (
   <Card className="p-3 sm:p-4">
     <div className="mb-2 flex items-center justify-between gap-2">
-      <SectionTitle>Fastest solves</SectionTitle>
+      <SectionTitle>{label}</SectionTitle>
       <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
         top {rows.length}
       </span>

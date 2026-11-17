@@ -1,7 +1,7 @@
 import { createElement as h } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { buildCrossword } from '../shared/crossword';
+import { buildCrossword, emptyGrid } from '../shared/crossword';
 import { testPuzzleSpec } from './testPuzzle';
 import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
@@ -33,7 +33,7 @@ describe('ui smoke', () => {
       h(Leaderboard, { rows: [] }),
       h(DragBoard, {
         puzzle,
-        letters: ['.....', '.....', '.....', '.....', '.....'],
+        letters: emptyGrid(puzzle),
         rack: [{ id: 'r1', letter: 'A' }],
         placements: {},
         cursor: null,

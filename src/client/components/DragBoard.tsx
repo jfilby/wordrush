@@ -31,12 +31,8 @@ const CELL = 64;
 const GAP = 4;
 const BOARD_X = 12;
 const BOARD_Y = 8;
-const BOARD_SIZE = CELL * 5 + GAP * 4;
 const RACK_TILE = 54;
 const RACK_GAP = 10;
-const RACK_Y = BOARD_Y + BOARD_SIZE + 34;
-const BASE_WIDTH = BOARD_X * 2 + BOARD_SIZE;
-const BASE_HEIGHT = RACK_Y + RACK_TILE + 12;
 
 const cellX = (col: number): number => BOARD_X + col * (CELL + GAP);
 const cellY = (row: number): number => BOARD_Y + row * (CELL + GAP);
@@ -95,13 +91,19 @@ export const DragBoard = ({
   );
   const state = useMemo(() => ({ tiles }), [tiles]);
 
+  // Grid geometry follows the puzzle size so every difficulty tier fits.
+  const boardSize = CELL * puzzle.size + GAP * (puzzle.size - 1);
+  const rackY = BOARD_Y + boardSize + 34;
+  const baseWidth = BOARD_X * 2 + boardSize;
+  const baseHeight = rackY + RACK_TILE + 12;
+
   const draggable = useMemo<Draggable<BoardState>>(() => {
     const Board: Draggable<BoardState> = ({ state: view, d, draggedId }) => {
       const rackTiles = view.tiles.filter((tile) => tile.row < 0);
       const rackWidth =
         rackTiles.length * RACK_TILE +
         Math.max(0, rackTiles.length - 1) * RACK_GAP;
-      const rackStartX = (BASE_WIDTH - rackWidth) / 2;
+      const rackStartX = (baseWidth - rackWidth) / 2;
 
       return (
         <g>
@@ -214,7 +216,7 @@ export const DragBoard = ({
               return (
                 <g
                   id={tile.id}
-                  transform={translate(x, RACK_Y)}
+                  transform={translate(x, rackY)}
                   dragologyZIndex={draggedId === tile.id ? '/1' : 2}
                   dragologyOnDrag={
                     disabled
@@ -258,8 +260,8 @@ export const DragBoard = ({
           </g>
 
           <text
-            x={BASE_WIDTH / 2}
-            y={RACK_Y - 12}
+            x={baseWidth / 2}
+            y={rackY - 12}
             textAnchor="middle"
             fontSize={10}
             fontWeight={700}
@@ -270,8 +272,8 @@ export const DragBoard = ({
             DRAG A LETTER ONTO THE BOARD
           </text>
           <text
-            x={BASE_WIDTH / 2}
-            y={RACK_Y - 12}
+            x={baseWidth / 2}
+            y={rackY - 12}
             textAnchor="middle"
             fontSize={10}
             fontWeight={700}
@@ -285,12 +287,20 @@ export const DragBoard = ({
       );
     };
     return Board;
-  }, [puzzle, cursor, activeCells, disabled, onSelectCell]);
+  }, [
+    puzzle,
+    cursor,
+    activeCells,
+    disabled,
+    onSelectCell,
+    baseWidth,
+    rackY,
+  ]);
 
   return (
     <div className="mx-auto w-full max-w-[420px]">
       <svg
-        viewBox={`0 0 ${BASE_WIDTH} ${BASE_HEIGHT}`}
+        viewBox={`0 0 ${baseWidth} ${baseHeight}`}
         className="w-full touch-none select-none overflow-visible"
         role="img"
         aria-label="Crossword board and letter rack"
@@ -298,8 +308,8 @@ export const DragBoard = ({
         <DraggableRenderer
           draggable={draggable}
           state={state}
-          width={BASE_WIDTH}
-          height={BASE_HEIGHT}
+          width={baseWidth}
+          height={baseHeight}
           onDropState={(next) => {
             for (const tile of next.tiles) {
               if (tile.row < 0) continue;

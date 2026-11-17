@@ -1,5 +1,6 @@
 import { redis } from '@devvit/web/server';
 import { isRack, type LeaderboardRow, type RackTile } from '../../shared/api';
+import type { Difficulty } from '../../shared/difficulty';
 import {
   EMPTY,
   RACK_SIZE,
@@ -57,10 +58,15 @@ export type SubmitResult =
       leaderboard: LeaderboardRow[];
     };
 
-const attemptKey = (postId: string, userId: string): string =>
-  `${PREFIX}:${postId}:attempt:${userId}`;
-const scoresKey = (postId: string): string => `${PREFIX}:${postId}:scores`;
-const namesKey = (postId: string): string => `${PREFIX}:${postId}:names`;
+const attemptKey = (
+  postId: string,
+  difficulty: Difficulty,
+  userId: string
+): string => `${PREFIX}:${postId}:${difficulty}:attempt:${userId}`;
+const scoresKey = (postId: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${postId}:${difficulty}:scores`;
+const namesKey = (postId: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${postId}:${difficulty}:names`;
 
 const parseLetters = (raw: string | undefined, puzzle: Crossword): string[] => {
   if (raw === undefined) return emptyGrid(puzzle);
@@ -105,10 +111,11 @@ const parseRack = (raw: string | undefined): RackTile[] | null => {
 
 export const loadAttempt = async (
   postId: string,
+  difficulty: Difficulty,
   userId: string,
   puzzle: Crossword
 ): Promise<Attempt> => {
-  const key = attemptKey(postId, userId);
+  const key = attemptKey(postId, difficulty, userId);
   const stored = await redis.hGetAll(key);
   const startedAt = positiveNumber(stored.startedAt);
   const turn = positiveNumber(stored.turn) ?? 1;
@@ -143,11 +150,12 @@ export const loadAttempt = async (
 
 export const saveState = async (
   postId: string,
+  difficulty: Difficulty,
   userId: string,
   letters: LetterGrid,
   rack: readonly RackTile[]
 ): Promise<void> => {
-  const key = attemptKey(postId, userId);
+  const key = attemptKey(postId, difficulty, userId);
   const completed = await redis.hGet(key, 'elapsedMs');
   if (completed !== undefined) return;
   await redis.hSet(key, {
@@ -188,13 +196,14 @@ const reclaimWrongLetters = (
  */
 export const endTurn = async (params: {
   postId: string;
+  difficulty: Difficulty;
   userId: string;
   puzzle: Crossword;
   letters: LetterGrid;
   rack: readonly RackTile[];
 }): Promise<TurnResult | null> => {
-  const { postId, userId, puzzle, letters, rack } = params;
-  const key = attemptKey(postId, userId);
+  const { postId, difficulty, userId, puzzle, letters, rack } = params;
+  const key = attemptKey(postId, difficulty, userId);
   const completed = await redis.hGet(key, 'elapsedMs');
   if (completed !== undefined) return null;
 
@@ -227,29 +236,35 @@ export const endTurn = async (params: {
 
 export const restartAttempt = async (
   postId: string,
+  difficulty: Difficulty,
   userId: string
 ): Promise<void> => {
-  await redis.del(attemptKey(postId, userId));
+  await redis.del(attemptKey(postId, difficulty, userId));
 };
 
 export const rankOf = async (
   postId: string,
+  difficulty: Difficulty,
   userId: string
 ): Promise<number | null> => {
-  const rank = await redis.zRank(scoresKey(postId), userId);
+  const rank = await redis.zRank(scoresKey(postId, difficulty), userId);
   return rank === undefined ? null : rank + 1;
 };
 
 export const getLeaderboard = async (
   postId: string,
+  difficulty: Difficulty,
   currentUserId: string
 ): Promise<LeaderboardRow[]> => {
-  const rows = await redis.zRange(scoresKey(postId), 0, LEADERBOARD_SIZE - 1, {
-    by: 'rank',
-  });
+  const rows = await redis.zRange(
+    scoresKey(postId, difficulty),
+    0,
+    LEADERBOARD_SIZE - 1,
+    { by: 'rank' }
+  );
   if (rows.length === 0) return [];
   const names = await redis.hMGet(
-    namesKey(postId),
+    namesKey(postId, difficulty),
     rows.map((row) => row.member)
   );
   return rows.map((row, index) => ({
@@ -262,17 +277,18 @@ export const getLeaderboard = async (
 
 export const submitAttempt = async (params: {
   postId: string;
+  difficulty: Difficulty;
   userId: string;
   username: string;
   puzzle: Crossword;
   letters: LetterGrid;
 }): Promise<SubmitResult> => {
-  const { postId, userId, username, puzzle, letters } = params;
+  const { postId, difficulty, userId, username, puzzle, letters } = params;
   if (!isSolved(puzzle, letters)) {
     return { correct: false, wrongCount: wrongCells(puzzle, letters).length };
   }
 
-  const key = attemptKey(postId, userId);
+  const key = attemptKey(postId, difficulty, userId);
   const stored = await redis.hGetAll(key);
   const recorded = positiveNumber(stored.elapsedMs);
   let elapsedMs = recorded;
@@ -280,14 +296,14 @@ export const submitAttempt = async (params: {
   if (elapsedMs === null) {
     const startedAt = positiveNumber(stored.startedAt) ?? Date.now();
     elapsedMs = Math.max(1, Date.now() - startedAt);
-    const scores = scoresKey(postId);
+    const scores = scoresKey(postId, difficulty);
     const previous = await redis.zScore(scores, userId);
     await redis.hSet(key, {
       letters: JSON.stringify(letters),
       elapsedMs: String(elapsedMs),
       completedAt: String(Date.now()),
     });
-    await redis.hSet(namesKey(postId), { [userId]: username });
+    await redis.hSet(namesKey(postId, difficulty), { [userId]: username });
     if (previous === undefined || elapsedMs < previous) {
       await redis.zAdd(scores, { member: userId, score: elapsedMs });
     }
@@ -296,7 +312,7 @@ export const submitAttempt = async (params: {
   return {
     correct: true,
     elapsedMs,
-    rank: await rankOf(postId, userId),
-    leaderboard: await getLeaderboard(postId, userId),
+    rank: await rankOf(postId, difficulty, userId),
+    leaderboard: await getLeaderboard(postId, difficulty, userId),
   };
 };

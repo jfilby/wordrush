@@ -17,7 +17,7 @@ export const Splash = () => (
         The daily <span className="text-brand">crossword race</span>
       </h1>
       <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
-        Solve the grid against the clock. The fastest solvers climb the
+        Pick easy, medium, or hard and race the clock. Each tier has its own
         leaderboard.
       </p>
       <Button

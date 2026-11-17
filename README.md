@@ -10,12 +10,13 @@ the post's leaderboard.
 ## Features
 
 - Inline splash entry point with an expanded, playable game view.
-- Five-by-five crossword with clue lists and drag-and-drop letter tiles. Each
-  turn gives you up to five letters; ending a turn refills the rack. Restart
-  clears the board and timer without removing leaderboard scores.
+- One post with three selectable tiers: easy (5x5), medium (7x7), and hard
+  (9x9). A post and tier always resolve to the same puzzle for everyone.
+- Crosswords with clue lists and drag-and-drop letter tiles. Each turn gives
+  you up to five letters; ending a turn refills the rack. Restart clears the
+  board and timer without removing leaderboard scores.
 - Server-side answer checking; the browser never receives the solution.
-- Per-post leaderboard stored in Devvit Redis.
-- Daily puzzle rotation by UTC date.
+- Separate leaderboard per tier, stored in Devvit Redis.
 
 ## Getting started
 
@@ -27,7 +28,8 @@ npm run login   # once
 npm run dev
 ```
 
-Then use the subreddit menu item **Create a new post** to publish a puzzle.
+Then use the subreddit menu item **Create a new post** to publish a race.
+Players choose a tier inside the post.
 
 ## Commands
 
@@ -42,9 +44,9 @@ Then use the subreddit menu item **Create a new post** to publish a puzzle.
 
 ## Architecture
 
-- `src/shared/` — pure crossword engine (`crossword.ts`) and API types.
-  Builds the grid, numbers entries, validates stored grids, and checks
-  solutions. Unit tested.
+- `src/shared/` — pure crossword engine (`crossword.ts`), difficulty types
+  (`difficulty.ts`), and API types. Builds the grid, numbers entries,
+  validates stored grids, and checks solutions. Unit tested.
 - `src/server/` — Hono routes, Redis-backed game state, and the puzzle
   registry. Seed puzzles live in `src/server/data/puzzles.ts`.
 - `src/client/` — splash and game React entry points, the Dragology-powered
@@ -52,18 +54,22 @@ Then use the subreddit menu item **Create a new post** to publish a puzzle.
 
 ### Data
 
-Invalid posts fall back to the current daily puzzle.
+Puzzles are derived from `postId` and the selected difficulty, so no puzzle
+data is stored on the post. Legacy posts with a `puzzleId` still use it when
+its tier matches the selection.
 
-- Post data: `{ "puzzleId": "small-talk" }`.
-- Redis keys, namespaced per post:
-  - `reddword:<postId>:attempt:<userId>` — hash with `letters`, `rack`, `turn`,
-    `startedAt`, `elapsedMs`, `completedAt`.
-  - `reddword:<postId>:scores` — sorted set of `userId` by elapsed ms.
-  - `reddword:<postId>:names` — hash of `userId` to username.
+- Post data: `{}`.
+- Redis keys, namespaced per post and difficulty:
+  - `reddword:<postId>:<difficulty>:attempt:<userId>` — hash with `letters`,
+    `rack`, `turn`, `startedAt`, `elapsedMs`, `completedAt`.
+  - `reddword:<postId>:<difficulty>:scores` — sorted set of `userId` by time.
+  - `reddword:<postId>:<difficulty>:names` — hash of `userId` to username.
 
 ### Adding puzzles
 
-Append a `PuzzleSpec` to `src/server/data/puzzles.ts`. Rows use `A`–`Z` for
-letters and `#` for blocks; clue keys must match the numbers the engine
-derives (reading order, across before down for a shared cell). Mistyped
+Append a `PuzzleSpec` to `src/server/data/puzzles.ts` with a `difficulty`.
+Rows use `A`–`Z` for letters and `#` for blocks; clue keys must match the
+numbers the engine derives (reading order, across before down for a shared
+cell). Row count must match `GRID_SIZES[difficulty]` (5, 7, or 9). Mistyped
 puzzles fail at server startup, and `puzzles.test.ts` validates the set.
+See `docs/difficulty-levels.md` for the selection flow.
