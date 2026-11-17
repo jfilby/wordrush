@@ -159,6 +159,7 @@ const stateFromGame = (data: GameResponse): State => ({
 export const useGame = () => {
   const [state, setState] = useState<State>(initialState);
   const savedRef = useRef<string>('');
+  const submittedRef = useRef<string>('');
   const [now, setNow] = useState(() => Date.now());
 
   const index = useMemo(() => indexPuzzle(state.puzzle), [state.puzzle]);
@@ -457,6 +458,24 @@ export const useGame = () => {
     }
   }, [state.puzzle, state.completion, state.submitting, state.letters]);
 
+  const filledSnapshot =
+    state.status === 'ready' &&
+    !state.completion &&
+    isFilled(state.puzzle, state.letters)
+      ? state.letters.join('/')
+      : null;
+
+  // A full grid checks itself once; editing it allows another check.
+  useEffect(() => {
+    if (filledSnapshot === null) {
+      submittedRef.current = '';
+      return;
+    }
+    if (submittedRef.current === filledSnapshot) return;
+    submittedRef.current = filledSnapshot;
+    void submit();
+  }, [filledSnapshot, submit]);
+
   const currentEntry = useMemo(() => {
     if (!state.cursor) return null;
     const entries = index.entries.get(cellKey(state.cursor));
@@ -475,11 +494,6 @@ export const useGame = () => {
     ...state,
     currentEntry,
     elapsedMs,
-    canSubmit:
-      state.status === 'ready' &&
-      !state.completion &&
-      !state.submitting &&
-      isFilled(state.puzzle, state.letters),
     canEndTurn:
       state.status === 'ready' &&
       !state.completion &&
@@ -497,6 +511,5 @@ export const useGame = () => {
     placeTile,
     endTurn,
     restart,
-    submit,
   };
 };

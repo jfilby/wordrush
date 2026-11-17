@@ -126,25 +126,16 @@ export const App = () => {
               />
             </Card>
             <div className="flex flex-col gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 {!game.completion && (
-                  <>
-                    <Button
-                      onClick={() => void game.submit()}
-                      disabled={!game.canSubmit}
-                    >
-                      {game.submitting ? 'Checking…' : 'Submit'}
-                      <span aria-hidden="true">✓</span>
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      onClick={() => void game.endTurn()}
-                      disabled={!game.canEndTurn}
-                    >
-                      {game.endingTurn ? 'Refilling…' : 'End turn'}
-                      <span aria-hidden="true">→</span>
-                    </Button>
-                  </>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void game.endTurn()}
+                    disabled={!game.canEndTurn}
+                  >
+                    {game.endingTurn ? 'Refilling…' : 'End turn'}
+                    <span aria-hidden="true">→</span>
+                  </Button>
                 )}
                 <Button
                   variant="quiet"

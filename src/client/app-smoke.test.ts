@@ -29,7 +29,6 @@ vi.mock('./hooks/useGame', () => ({
     restarting: false,
     currentEntry: puzzle.entries[0] ?? null,
     elapsedMs: 5000,
-    canSubmit: false,
     canEndTurn: true,
     canRestart: true,
     selectCell: noop,
@@ -39,7 +38,6 @@ vi.mock('./hooks/useGame', () => ({
     placeTile: noop,
     endTurn: noop,
     restart: noop,
-    submit: noop,
   }),
 }));
 
