@@ -92,6 +92,46 @@ const scoresKey = (postId: string, difficulty: Difficulty): string =>
   `${PREFIX}:${postId}:${difficulty}:scores`;
 const namesKey = (postId: string, difficulty: Difficulty): string =>
   `${PREFIX}:${postId}:${difficulty}:names`;
+const lockKey = (postId: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${postId}:${difficulty}:lock`;
+
+/** Turns mutate one shared board, so they must be serialized. */
+const LOCK_TTL_SECONDS = 10;
+
+const acquireLock = async (
+  postId: string,
+  difficulty: Difficulty
+): Promise<string | null> => {
+  const key = lockKey(postId, difficulty);
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  if ((await redis.hSetNX(key, 'owner', token)) !== 1) return null;
+  await redis.expire(key, LOCK_TTL_SECONDS);
+  return token;
+};
+
+const releaseLock = async (
+  postId: string,
+  difficulty: Difficulty,
+  token: string
+): Promise<void> => {
+  const key = lockKey(postId, difficulty);
+  if ((await redis.hGet(key, 'owner')) === token) await redis.del(key);
+};
+
+/** Runs a shared-board mutation while holding an expiring lock. */
+const withLock = async <T>(
+  postId: string,
+  difficulty: Difficulty,
+  run: () => Promise<T>
+): Promise<T> => {
+  const token = await acquireLock(postId, difficulty);
+  if (token === null) throw new Error('A turn is already in progress');
+  try {
+    return await run();
+  } finally {
+    await releaseLock(postId, difficulty, token);
+  }
+};
 
 const parseLetters = (raw: string | undefined, puzzle: Crossword): string[] => {
   if (raw === undefined) return emptyGrid(puzzle);
@@ -530,7 +570,7 @@ const loadAiState = async (
  * updated board. Each player owns their correct letters and the words they
  * complete, so both scores stay independent.
  */
-export const endTurn = async (params: {
+const judgeTurn = async (params: {
   postId: string;
   difficulty: Difficulty;
   userId: string;
@@ -625,16 +665,23 @@ export const endTurn = async (params: {
   };
 };
 
+export const endTurn = async (
+  params: Parameters<typeof judgeTurn>[0]
+): Promise<TurnResult | null> =>
+  await withLock(params.postId, params.difficulty, () => judgeTurn(params));
+
 export const restartAttempt = async (
   postId: string,
   difficulty: Difficulty,
   userId: string
 ): Promise<void> => {
-  await redis.del(
-    attemptKey(postId, difficulty, userId),
-    attemptKey(postId, difficulty, AI_ID),
-    boardKey(postId, difficulty)
-  );
+  await withLock(postId, difficulty, async () => {
+    await redis.del(
+      attemptKey(postId, difficulty, userId),
+      attemptKey(postId, difficulty, AI_ID),
+      boardKey(postId, difficulty)
+    );
+  });
 };
 
 export const rankOf = async (
@@ -670,7 +717,7 @@ export const getLeaderboard = async (
   }));
 };
 
-export const submitAttempt = async (params: {
+const recordSolve = async (params: {
   postId: string;
   difficulty: Difficulty;
   userId: string;
@@ -718,3 +765,8 @@ export const submitAttempt = async (params: {
     leaderboard: await getLeaderboard(postId, difficulty, userId),
   };
 };
+
+export const submitAttempt = async (
+  params: Parameters<typeof recordSolve>[0]
+): Promise<SubmitResult> =>
+  await withLock(params.postId, params.difficulty, () => recordSolve(params));

@@ -41,6 +41,17 @@ const mock = vi.hoisted(() => {
       Object.fromEntries(hashOf(key)),
     hGet: async (key: string, field: string): Promise<string | undefined> =>
       hashOf(key).get(field),
+    hSetNX: async (
+      key: string,
+      field: string,
+      value: string
+    ): Promise<number> => {
+      const hash = hashOf(key);
+      if (hash.has(field)) return 0;
+      hash.set(field, value);
+      return 1;
+    },
+    expire: async (): Promise<void> => undefined,
     hSet: async (
       key: string,
       values: Record<string, string>
@@ -181,6 +192,27 @@ describe('game API', () => {
     expect(response.status).toBe(200);
     const game: GameResponse = await response.json();
     expect(game.difficulty).toBe('easy');
+  });
+
+  it('rejects concurrent turns on the shared board', async () => {
+    const game = await getGame();
+    const lockKey = 'reddword:t3_test:easy:lock';
+    await mock.redis.hSetNX(lockKey, 'owner', 'other');
+
+    const conflict = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ letters: game.letters, rack: game.rack }),
+    });
+    expect(conflict.status).toBe(409);
+
+    await mock.redis.del(lockKey);
+    const turn = await postJson<EndTurnResponse>('/game/turn', {
+      letters: game.letters,
+      rack: game.rack,
+    });
+    expect(turn.type).toBe('turn');
+    expect(mock.hashes.has(lockKey)).toBe(false);
   });
 
   it('starts an attempt without leaking answers', async () => {

@@ -110,6 +110,20 @@ const gamePayload = async (
 const missingPost = (c: Context) =>
   c.json<ErrorResponse>({ type: 'error', message: 'postId is required' }, 400);
 
+const mutationFailed = (c: Context, error: unknown) => {
+  if (error instanceof Error && error.message === 'A turn is already in progress') {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Another move is in progress' },
+      409
+    );
+  }
+  console.error('Move failed:', error);
+  return c.json<ErrorResponse>(
+    { type: 'error', message: 'Could not complete the move' },
+    500
+  );
+};
+
 api.get('/game', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
@@ -141,11 +155,7 @@ api.post('/game/restart', async (c) => {
       await gamePayload(postId, difficulty, userId, username, puzzle)
     );
   } catch (error) {
-    console.error(`Restart failed for post ${postId}:`, error);
-    return c.json<ErrorResponse>(
-      { type: 'error', message: 'Failed to restart game' },
-      500
-    );
+    return mutationFailed(c, error);
   }
 });
 
@@ -186,30 +196,34 @@ api.post('/game/turn', async (c) => {
     );
   }
   const { userId } = await viewer();
-  const result = await endTurn({
-    postId: postId,
-    difficulty: difficulty,
-    userId: userId,
-    puzzle: puzzle,
-    letters: parsed.letters,
-    rack: parsed.rack,
-  });
-  if (result === null) {
-    return c.json<ErrorResponse>(
-      { type: 'error', message: 'This puzzle is already solved' },
-      409
-    );
+  try {
+    const result = await endTurn({
+      postId: postId,
+      difficulty: difficulty,
+      userId: userId,
+      puzzle: puzzle,
+      letters: parsed.letters,
+      rack: parsed.rack,
+    });
+    if (result === null) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: 'This puzzle is already solved' },
+        409
+      );
+    }
+    return c.json<EndTurnResponse>({
+      type: 'turn',
+      letters: result.letters,
+      rack: result.rack,
+      turn: result.turn,
+      score: result.score,
+      delta: result.delta,
+      returned: result.returned,
+      opponent: result.opponent,
+    });
+  } catch (error) {
+    return mutationFailed(c, error);
   }
-  return c.json<EndTurnResponse>({
-    type: 'turn',
-    letters: result.letters,
-    rack: result.rack,
-    turn: result.turn,
-    score: result.score,
-    delta: result.delta,
-    returned: result.returned,
-    opponent: result.opponent,
-  });
 });
 
 api.post('/game/submit', async (c) => {
@@ -225,24 +239,28 @@ api.post('/game/submit', async (c) => {
     );
   }
   const { userId, username } = await viewer();
-  const result = await submitAttempt({
-    postId: postId,
-    difficulty: difficulty,
-    userId: userId,
-    username: username,
-    puzzle: puzzle,
-    letters: letters,
-  });
-  if (!result.correct) {
-    return c.json<SubmitResponse>({
-      type: 'incorrect',
-      wrongCount: result.wrongCount,
+  try {
+    const result = await submitAttempt({
+      postId: postId,
+      difficulty: difficulty,
+      userId: userId,
+      username: username,
+      puzzle: puzzle,
+      letters: letters,
     });
+    if (!result.correct) {
+      return c.json<SubmitResponse>({
+        type: 'incorrect',
+        wrongCount: result.wrongCount,
+      });
+    }
+    return c.json<SubmitResponse>({
+      type: 'solved',
+      elapsedMs: result.elapsedMs,
+      rank: result.rank,
+      leaderboard: result.leaderboard,
+    });
+  } catch (error) {
+    return mutationFailed(c, error);
   }
-  return c.json<SubmitResponse>({
-    type: 'solved',
-    elapsedMs: result.elapsedMs,
-    rank: result.rank,
-    leaderboard: result.leaderboard,
-  });
 });
