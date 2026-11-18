@@ -134,7 +134,12 @@ export const App = () => {
                 placements={game.placements}
                 cursor={game.cursor}
                 activeCells={activeCells}
-                disabled={game.completion !== null}
+                disabled={
+                  game.completion !== null ||
+                  game.endingTurn ||
+                  game.submitting ||
+                  game.restarting
+                }
                 onSelectCell={selectCell}
                 onPlaceTile={game.placeTile}
                 onMoveTile={game.moveTile}

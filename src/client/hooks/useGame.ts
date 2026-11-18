@@ -162,7 +162,15 @@ export const useGame = () => {
   const [state, setState] = useState<State>(initialState);
   const savedRef = useRef<string>('');
   const submittedRef = useRef<string>('');
+  const lettersRef = useRef(state.letters);
+  const rackRef = useRef(state.rack);
+  const epochRef = useRef(0);
   const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    lettersRef.current = state.letters;
+    rackRef.current = state.rack;
+  }, [state.letters, state.rack]);
 
   const index = useMemo(() => indexPuzzle(state.puzzle), [state.puzzle]);
 
@@ -400,18 +408,27 @@ export const useGame = () => {
   );
 
   const endTurn = useCallback(async () => {
-    if (!state.puzzle || state.completion || state.endingTurn) return;
+    if (
+      !state.puzzle ||
+      state.completion ||
+      state.endingTurn ||
+      state.restarting
+    ) {
+      return;
+    }
     setState((prev) => ({ ...prev, endingTurn: true, notice: null }));
+    const epoch = epochRef.current;
     try {
       const response = await fetch('/api/game/turn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          letters: state.letters,
-          rack: state.rack,
+          letters: lettersRef.current,
+          rack: rackRef.current,
         }),
       });
       const data: EndTurnResponse | ErrorResponse = await response.json();
+      if (epoch !== epochRef.current) return;
       if (data.type === 'turn') {
         savedRef.current = `${data.letters.join('/')}|${rackSnapshot(
           data.rack
@@ -436,6 +453,7 @@ export const useGame = () => {
         }));
       }
     } catch (error) {
+      if (epoch !== epochRef.current) return;
       console.error('Failed to end turn', error);
       setState((prev) => ({
         ...prev,
@@ -443,13 +461,7 @@ export const useGame = () => {
         notice: 'Could not end your turn. Try again.',
       }));
     }
-  }, [
-    state.puzzle,
-    state.completion,
-    state.endingTurn,
-    state.letters,
-    state.rack,
-  ]);
+  }, [state.puzzle, state.completion, state.endingTurn, state.restarting]);
 
   const restart = useCallback(async () => {
     if (
@@ -461,6 +473,8 @@ export const useGame = () => {
       return;
     }
     setState((prev) => ({ ...prev, restarting: true, notice: null }));
+    epochRef.current += 1;
+    const epoch = epochRef.current;
     try {
       const response = await fetch('/api/game/restart', {
         method: 'POST',
@@ -468,6 +482,7 @@ export const useGame = () => {
         body: JSON.stringify({}),
       });
       const data: GameResponse | ErrorResponse = await response.json();
+      if (epoch !== epochRef.current) return;
       if (data.type !== 'game') {
         setState((prev) => ({
           ...prev,
@@ -480,6 +495,7 @@ export const useGame = () => {
       setNow(Date.now());
       setState(stateFromGame(data));
     } catch (error) {
+      if (epoch !== epochRef.current) return;
       console.error('Failed to restart crossword', error);
       setState((prev) => ({
         ...prev,
@@ -495,21 +511,30 @@ export const useGame = () => {
   ]);
 
   const submit = useCallback(async () => {
-    if (!state.puzzle || state.completion || state.submitting) return;
-    if (!isFilled(state.puzzle, state.letters)) {
+    if (
+      !state.puzzle ||
+      state.completion ||
+      state.submitting ||
+      state.restarting
+    ) {
+      return;
+    }
+    if (!isFilled(state.puzzle, lettersRef.current)) {
       setState((prev) => ({ ...prev, notice: 'Fill every square first.' }));
       return;
     }
     setState((prev) => ({ ...prev, submitting: true, notice: null }));
+    const epoch = epochRef.current;
     try {
       const response = await fetch('/api/game/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          letters: state.letters,
+          letters: lettersRef.current,
         }),
       });
       const data: SubmitResponse | ErrorResponse = await response.json();
+      if (epoch !== epochRef.current) return;
       if (data.type === 'solved') {
         setState((prev) => ({
           ...prev,
@@ -534,6 +559,7 @@ export const useGame = () => {
         }));
       }
     } catch (error) {
+      if (epoch !== epochRef.current) return;
       console.error('Failed to submit crossword', error);
       setState((prev) => ({
         ...prev,
@@ -541,12 +567,7 @@ export const useGame = () => {
         notice: 'Could not submit. Try again.',
       }));
     }
-  }, [
-    state.puzzle,
-    state.completion,
-    state.submitting,
-    state.letters,
-  ]);
+  }, [state.puzzle, state.completion, state.submitting, state.restarting]);
 
   const filledSnapshot =
     state.status === 'ready' &&
@@ -588,7 +609,8 @@ export const useGame = () => {
       state.status === 'ready' &&
       !state.completion &&
       !state.submitting &&
-      !state.endingTurn,
+      !state.endingTurn &&
+      !state.restarting,
     canRestart:
       state.status === 'ready' &&
       !state.restarting &&

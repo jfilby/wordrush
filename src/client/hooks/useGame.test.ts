@@ -47,6 +47,9 @@ type GameView = {
   returnTile: (tileId: string) => void;
   rack: RackTile[];
   endTurn: () => Promise<void>;
+  endingTurn: boolean;
+  restarting: boolean;
+  canEndTurn: boolean;
 };
 
 let game: GameView | null = null;
@@ -64,6 +67,8 @@ describe('useGame', () => {
   let root: Root;
   let turns: { letters: string[]; rack: RackTile[] }[];
   let loads: string[];
+  let turnGate: Promise<void> | null;
+  let releaseTurn: (() => void) | null;
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -72,6 +77,8 @@ describe('useGame', () => {
     root = createRoot(container);
     turns = [];
     loads = [];
+    turnGate = null;
+    releaseTurn = null;
 
     const loaded: GameResponse = {
       type: 'game',
@@ -104,6 +111,7 @@ describe('useGame', () => {
         }
         if (url.endsWith('/api/game/letters')) return json({ type: 'saved' });
         if (url.endsWith('/api/game/turn')) {
+          if (turnGate) await turnGate;
           const body = JSON.parse(String(init?.body)) as {
             letters: string[];
             rack: RackTile[];
@@ -239,5 +247,34 @@ describe('useGame', () => {
       .mock.calls.map((call) => String(call[0]));
     expect(paths).not.toContainEqual(expect.stringContaining('difficulty='));
     expect(turns.at(-1)?.letters).toEqual(['C..', '...', '...']);
+  });
+
+  it('blocks further turns while one is in flight', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    turnGate = new Promise<void>((resolve) => {
+      releaseTurn = resolve;
+    });
+    const pending = game?.endTurn();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(game?.endingTurn).toBe(true);
+    expect(game?.canEndTurn).toBe(false);
+
+    const before = vi.mocked(fetch).mock.calls.length;
+    await game?.endTurn();
+    expect(vi.mocked(fetch).mock.calls.length).toBe(before);
+
+    releaseTurn?.();
+    await act(async () => {
+      await pending;
+    });
+    turnGate = null;
+    expect(game?.endingTurn).toBe(false);
+    expect(game?.canEndTurn).toBe(true);
   });
 });
