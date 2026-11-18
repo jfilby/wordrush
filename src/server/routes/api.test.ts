@@ -52,6 +52,8 @@ const mock = vi.hoisted(() => {
       return 1;
     },
     expire: async (): Promise<void> => undefined,
+    hKeys: async (key: string): Promise<string[]> =>
+      [...hashOf(key).keys()],
     hSet: async (
       key: string,
       values: Record<string, string>
@@ -465,6 +467,29 @@ describe('game API', () => {
       turn: 1,
       lastMove: null,
     });
+  });
+
+  it('resets every player when the shared board is restarted', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    const placed = setChar(game.letters, white, answerAt(white));
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: placed,
+      rack: game.rack,
+    });
+    expect((await getGame()).score).toBe(1);
+
+    signIn('u2', 'bob');
+    await getGame();
+    await postJson<GameResponse>('/game/restart', {});
+
+    signIn('u1', 'alice');
+    const reset = await getGame();
+    expect(reset.score).toBe(0);
+    expect(reset.turn).toBe(1);
+    expect(reset.letters[white.row]?.[white.col]).toBe('.');
+    expect(reset.rack).toHaveLength(5);
   });
 
   it('charges one point for each wrong letter', async () => {

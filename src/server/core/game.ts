@@ -92,6 +92,8 @@ const scoresKey = (postId: string, difficulty: Difficulty): string =>
   `${PREFIX}:${postId}:${difficulty}:scores`;
 const namesKey = (postId: string, difficulty: Difficulty): string =>
   `${PREFIX}:${postId}:${difficulty}:names`;
+const playersKey = (postId: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${postId}:${difficulty}:players`;
 const lockKey = (postId: string, difficulty: Difficulty): string =>
   `${PREFIX}:${postId}:${difficulty}:lock`;
 
@@ -346,6 +348,7 @@ export const loadAttempt = async (
 
   if (startedAt === null) {
     const now = Date.now();
+    await redis.hSet(playersKey(postId, difficulty), { [userId]: '1' });
     await redis.hSet(key, {
       startedAt: String(now),
       letters: JSON.stringify(board.letters),
@@ -676,10 +679,16 @@ export const restartAttempt = async (
   userId: string
 ): Promise<void> => {
   await withLock(postId, difficulty, async () => {
+    const key = playersKey(postId, difficulty);
+    const players = await redis.hKeys(key);
+    // Every player shares the board, so all attempts must be reset with it.
+    // Otherwise stale racks and scores survive against a fresh board.
+    const ids = [...new Set([...players, userId])];
     await redis.del(
-      attemptKey(postId, difficulty, userId),
+      ...ids.map((id) => attemptKey(postId, difficulty, id)),
       attemptKey(postId, difficulty, AI_ID),
-      boardKey(postId, difficulty)
+      boardKey(postId, difficulty),
+      key
     );
   });
 };
