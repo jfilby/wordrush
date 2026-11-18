@@ -71,21 +71,17 @@ export type GameResponse = {
 };
 
 export type SaveLettersRequest = {
-  difficulty: Difficulty;
   letters: string[];
   rack: RackTile[];
 };
 
-export type RestartRequest = {
-  difficulty: Difficulty;
-};
+export type RestartRequest = Record<string, never>;
 
 export type SaveLettersResponse = {
   type: 'saved';
 };
 
 export type EndTurnRequest = {
-  difficulty: Difficulty;
   letters: string[];
   rack: RackTile[];
 };
@@ -106,7 +102,6 @@ export type EndTurnResponse = {
 };
 
 export type SubmitRequest = {
-  difficulty: Difficulty;
   letters: string[];
 };
 

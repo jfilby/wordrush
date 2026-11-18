@@ -15,11 +15,7 @@ import {
   toPuzzleView,
   type Crossword,
 } from '../../shared/crossword';
-import {
-  DEFAULT_DIFFICULTY,
-  isDifficulty,
-  type Difficulty,
-} from '../../shared/difficulty';
+import type { Difficulty } from '../../shared/difficulty';
 import {
   endTurn,
   getLeaderboard,
@@ -30,26 +26,26 @@ import {
   saveState,
   submitAttempt,
 } from '../core/game';
+import { postDifficulty } from '../core/post';
 import { getPuzzle } from '../core/puzzles';
 
 export const api = new Hono();
 
-type DifficultyBody = { difficulty?: unknown };
-type SaveBody = DifficultyBody & { letters?: unknown; rack?: unknown };
-type LetterBody = DifficultyBody & { letters?: unknown };
+type SaveBody = { letters?: unknown; rack?: unknown };
+type LetterBody = { letters?: unknown };
 
-const difficultyFrom = (body: DifficultyBody | null): Difficulty => {
-  const raw = body?.difficulty;
-  return isDifficulty(raw) ? raw : DEFAULT_DIFFICULTY;
-};
-
-const readBody = async <T extends DifficultyBody>(c: Context) =>
+const readBody = async <T>(c: Context) =>
   await c.req.json<T>().catch(() => null);
 
 const puzzleFromPost = (postId: string, difficulty: Difficulty): Crossword => {
   const data = context.postData;
   const preferredId =
-    typeof data?.puzzleId === 'string' ? data.puzzleId : undefined;
+    typeof data === 'object' &&
+    data !== null &&
+    'puzzleId' in data &&
+    typeof data.puzzleId === 'string'
+      ? data.puzzleId
+      : undefined;
   return getPuzzle(postId, difficulty, preferredId);
 };
 
@@ -63,25 +59,20 @@ const viewer = async (): Promise<{ userId: string; username: string }> => {
 const parseLetters = (
   body: LetterBody | null,
   puzzle: Crossword
-): { letters: string[]; difficulty: Difficulty } | null => {
+): string[] | null => {
   const letters = body?.letters;
-  if (!isLetterGrid(letters) || !isValidGrid(puzzle, letters)) return null;
-  return { letters, difficulty: difficultyFrom(body) };
+  return isLetterGrid(letters) && isValidGrid(puzzle, letters) ? letters : null;
 };
 
 const parseSave = (
   body: SaveBody | null,
   puzzle: Crossword
-): {
-  letters: string[];
-  rack: RackTile[];
-  difficulty: Difficulty;
-} | null => {
+): { letters: string[]; rack: RackTile[] } | null => {
   const letters = body?.letters;
   const rack = body?.rack;
   if (!isLetterGrid(letters) || !isValidGrid(puzzle, letters)) return null;
   if (!isRack(rack)) return null;
-  return { letters, rack, difficulty: difficultyFrom(body) };
+  return { letters: letters, rack: rack };
 };
 
 const gamePayload = async (
@@ -99,19 +90,19 @@ const gamePayload = async (
       : await rankOf(postId, difficulty, userId);
   return {
     type: 'game',
-    difficulty,
+    difficulty: difficulty,
     puzzle: toPuzzleView(puzzle),
     letters: attempt.letters,
     rack: attempt.rack,
     turn: attempt.turn,
     score: attempt.score,
     startedAt: attempt.startedAt,
-    username,
+    username: username,
     completion:
       attempt.elapsedMs === null
         ? null
-        : { elapsedMs: attempt.elapsedMs, rank },
-    leaderboard,
+        : { elapsedMs: attempt.elapsedMs, rank: rank },
+    leaderboard: leaderboard,
     opponent: await getOpponent(postId, difficulty),
   };
 };
@@ -122,8 +113,7 @@ const missingPost = (c: Context) =>
 api.get('/game', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
-  const requested = c.req.query('difficulty');
-  const difficulty = isDifficulty(requested) ? requested : DEFAULT_DIFFICULTY;
+  const difficulty = postDifficulty(context.postData);
   try {
     const puzzle = puzzleFromPost(postId, difficulty);
     const { userId, username } = await viewer();
@@ -142,7 +132,7 @@ api.get('/game', async (c) => {
 api.post('/game/restart', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
-  const difficulty = difficultyFrom(await readBody<DifficultyBody>(c));
+  const difficulty = postDifficulty(context.postData);
   try {
     const puzzle = puzzleFromPost(postId, difficulty);
     const { userId, username } = await viewer();
@@ -162,10 +152,9 @@ api.post('/game/restart', async (c) => {
 api.post('/game/letters', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
-  const body = await readBody<SaveBody>(c);
-  const difficulty = difficultyFrom(body);
+  const difficulty = postDifficulty(context.postData);
   const puzzle = puzzleFromPost(postId, difficulty);
-  const parsed = parseSave(body, puzzle);
+  const parsed = parseSave(await readBody<SaveBody>(c), puzzle);
   if (parsed === null) {
     return c.json<ErrorResponse>(
       { type: 'error', message: 'Invalid grid' },
@@ -175,7 +164,7 @@ api.post('/game/letters', async (c) => {
   const { userId } = await viewer();
   await saveState(
     postId,
-    parsed.difficulty,
+    difficulty,
     userId,
     parsed.letters,
     parsed.rack,
@@ -187,10 +176,9 @@ api.post('/game/letters', async (c) => {
 api.post('/game/turn', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
-  const body = await readBody<SaveBody>(c);
-  const difficulty = difficultyFrom(body);
+  const difficulty = postDifficulty(context.postData);
   const puzzle = puzzleFromPost(postId, difficulty);
-  const parsed = parseSave(body, puzzle);
+  const parsed = parseSave(await readBody<SaveBody>(c), puzzle);
   if (parsed === null) {
     return c.json<ErrorResponse>(
       { type: 'error', message: 'Invalid grid' },
@@ -199,10 +187,10 @@ api.post('/game/turn', async (c) => {
   }
   const { userId } = await viewer();
   const result = await endTurn({
-    postId,
-    difficulty: parsed.difficulty,
-    userId,
-    puzzle,
+    postId: postId,
+    difficulty: difficulty,
+    userId: userId,
+    puzzle: puzzle,
     letters: parsed.letters,
     rack: parsed.rack,
   });
@@ -227,11 +215,10 @@ api.post('/game/turn', async (c) => {
 api.post('/game/submit', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
-  const body = await readBody<LetterBody>(c);
-  const difficulty = difficultyFrom(body);
+  const difficulty = postDifficulty(context.postData);
   const puzzle = puzzleFromPost(postId, difficulty);
-  const parsed = parseLetters(body, puzzle);
-  if (parsed === null) {
+  const letters = parseLetters(await readBody<LetterBody>(c), puzzle);
+  if (letters === null) {
     return c.json<ErrorResponse>(
       { type: 'error', message: 'Invalid grid' },
       400
@@ -239,12 +226,12 @@ api.post('/game/submit', async (c) => {
   }
   const { userId, username } = await viewer();
   const result = await submitAttempt({
-    postId,
-    difficulty: parsed.difficulty,
-    userId,
-    username,
-    puzzle,
-    letters: parsed.letters,
+    postId: postId,
+    difficulty: difficulty,
+    userId: userId,
+    username: username,
+    puzzle: puzzle,
+    letters: letters,
   });
   if (!result.correct) {
     return c.json<SubmitResponse>({

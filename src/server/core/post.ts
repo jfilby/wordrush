@@ -1,15 +1,45 @@
 import { reddit, redis } from '@devvit/web/server';
-import { uniqueName } from './name';
+import {
+  DEFAULT_DIFFICULTY,
+  DIFFICULTY_LABELS,
+  isDifficulty,
+  type Difficulty,
+} from '../../shared/difficulty';
+import { claimName, uniqueName } from './name';
 
-/** One post hosts every difficulty; its name gives the post its character. */
-export const createPost = async (random?: () => number) => {
-  const name = await uniqueName({ claims: redis, random: random });
-  const post = await reddit.submitCustomPost({
-    title: `Reddword — ${name}`,
-    postData: { name: name },
+export type PostInput = {
+  name?: string;
+  difficulty?: Difficulty;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** The difficulty stored on a post; older posts default to easy. */
+export const postDifficulty = (data: unknown): Difficulty => {
+  const raw = isRecord(data) ? data.difficulty : undefined;
+  return isDifficulty(raw) ? raw : DEFAULT_DIFFICULTY;
+};
+
+/** One post is one game, with its own name and difficulty. */
+export const createPost = async (
+  input: PostInput = {},
+  random?: () => number
+) => {
+  const difficulty = isDifficulty(input.difficulty)
+    ? input.difficulty
+    : DEFAULT_DIFFICULTY;
+  const deps = { claims: redis, random: random };
+  const name =
+    typeof input.name === 'string' && input.name.trim() !== ''
+      ? await claimName(deps, input.name)
+      : await uniqueName(deps);
+
+  return await reddit.submitCustomPost({
+    title: `Reddword — ${name} (${DIFFICULTY_LABELS[difficulty]})`,
+    postData: { name: name, difficulty: difficulty },
     styles: { heightPixels: 96 },
   });
-  return post;
 };
 
 type PostId = Parameters<typeof reddit.getPostById>[0];

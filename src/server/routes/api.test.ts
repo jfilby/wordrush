@@ -116,8 +116,8 @@ const puzzle = buildCrossword(firstSpec);
 const AI_KEY = 'reddword:t3_test:easy:attempt:reddword-ai';
 const BOARD_KEY = 'reddword:t3_test:easy:board';
 
-const getGame = async (difficulty = 'easy'): Promise<GameResponse> => {
-  const response = await api.request(`/game?difficulty=${difficulty}`);
+const getGame = async (): Promise<GameResponse> => {
+  const response = await api.request('/game');
   expect(response.status).toBe(200);
   return await response.json();
 };
@@ -129,7 +129,7 @@ const postJson = async <T>(
   const response = await api.request(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ difficulty: 'easy', ...body }),
+    body: JSON.stringify(body),
   });
   expect(response.status).toBe(200);
   return await response.json();
@@ -154,7 +154,7 @@ beforeEach(() => {
   mock.hashes.clear();
   mock.zsets.clear();
   mock.context.postId = 't3_test';
-  mock.context.postData = { puzzleId: 'small-talk' };
+  mock.context.postData = { puzzleId: 'small-talk', difficulty: 'easy' };
   signIn('u1', 'alice');
 });
 
@@ -163,15 +163,24 @@ afterEach(() => {
 });
 
 describe('game API', () => {
-  it('serves the grid size for the requested difficulty', async () => {
-    const tiers: readonly string[] = ['medium', 'hard'];
+  it('serves the grid size stored on the post', async () => {
+    const tiers = ['medium', 'hard'] as const;
     for (const difficulty of tiers) {
       const size = difficulty === 'medium' ? 7 : 9;
-      const game = await getGame(difficulty);
+      mock.context.postData = { difficulty: difficulty };
+      const game = await getGame();
+      expect(game.difficulty).toBe(difficulty);
       expect(game.puzzle.difficulty).toBe(difficulty);
       expect(game.puzzle.size).toBe(size);
       expect(game.letters).toHaveLength(size);
     }
+  });
+
+  it('ignores a difficulty sent by the client', async () => {
+    const response = await api.request('/game?difficulty=hard');
+    expect(response.status).toBe(200);
+    const game: GameResponse = await response.json();
+    expect(game.difficulty).toBe('easy');
   });
 
   it('starts an attempt without leaking answers', async () => {

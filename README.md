@@ -10,10 +10,11 @@ the post's leaderboard.
 ## Features
 
 - Inline splash entry point with an expanded, playable game view.
-- One post with three selectable tiers: easy (5x5), medium (7x7), and hard
-  (9x9). A post and tier always resolve to the same puzzle for everyone.
-- Every post gets a unique generated name, such as `The Drowsy Cartographer`.
-  It titles the post and gives it character without naming a theme.
+- One post per game, with a name and a fixed difficulty: easy (5x5),
+  medium (7x7), or hard (9x9). A post always resolves to the same puzzle for
+  everyone.
+- Every post gets a name, such as `The Drowsy Cartographer`. Moderators can
+  choose one at creation or leave the field blank for a generated name.
 - Crosswords with clue lists and drag-and-drop letter tiles. Each turn gives
   you up to five letters; ending a turn refills the rack. Restart clears the
   board and timer without removing leaderboard scores.
@@ -32,8 +33,8 @@ npm run login   # once
 npm run dev
 ```
 
-Then use the subreddit menu item **Create a new post** to publish a race.
-Players choose a tier inside the post. New posts use the compact height; for
+Then use the subreddit menu item **Create a new post**, enter a game name (or
+leave it blank), and pick a difficulty. New posts use the compact height; for
 posts made by older versions, the **Compact this post** menu action shrinks
 them in place.
 
@@ -60,11 +61,11 @@ them in place.
 
 ### Data
 
-Puzzles are derived from `postId` and the selected difficulty, so no puzzle
-data is stored on the post. Legacy posts with a `puzzleId` still use it when
-its tier matches the selection.
+Puzzles are derived from `postId` and the post's difficulty, so no puzzle data
+is stored on the post. Legacy posts with a `puzzleId` still use it when its
+tier matches the post difficulty.
 
-- Post data: `{ name }` for new posts; older posts have no name.
+- Post data: `{ name, difficulty }` for new posts; older posts default to easy.
 - `reddword:names` — hash of claimed game names, so posts never collide.
 - Redis keys, namespaced per post and difficulty:
   - `reddword:<postId>:<difficulty>:board` — shared hash with `letters`,

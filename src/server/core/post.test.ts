@@ -33,7 +33,7 @@ vi.mock('@devvit/web/server', () => ({
   reddit: mock.reddit,
 }));
 
-import { createPost } from './post';
+import { createPost, postDifficulty } from './post';
 
 /** Feeds scripted picks so a collision and its retry are reproducible. */
 const sequence = (values: number[]): (() => number) => {
@@ -55,23 +55,48 @@ describe('createPost', () => {
     // The second post picks the first name again and must retry.
     const random = sequence([0, 0, 0, 0, 0.5, 0.5]);
 
-    const first = await createPost(random);
-    const second = await createPost(random);
+    const first = await createPost({}, random);
+    const second = await createPost({}, random);
 
     expect(first.id).toBe('t3_1');
     expect(second.id).toBe('t3_2');
 
     const titles = mock.submissions.map((post) => post.title);
-    expect(titles[0]).toMatch(/^Reddword — The [A-Za-z]+ [A-Za-z]+$/);
-    expect(titles[1]).toMatch(/^Reddword — The [A-Za-z]+ [A-Za-z]+$/);
+    expect(titles[0]).toMatch(
+      /^Reddword — The [A-Za-z]+ [A-Za-z]+ \(Easy\)$/
+    );
+    expect(titles[1]).toMatch(
+      /^Reddword — The [A-Za-z]+ [A-Za-z]+ \(Easy\)$/
+    );
     expect(titles[0]).not.toBe(titles[1]);
 
     mock.submissions.forEach((post, index) => {
       expect(post.postData).toEqual({
-        name: titles[index]?.replace('Reddword — ', ''),
+        name: titles[index]?.replace('Reddword — ', '').replace(' (Easy)', ''),
+        difficulty: 'easy',
       });
     });
     expect(mock.claims.size).toBe(2);
+  });
+
+  it('stores the chosen name and difficulty on the post', async () => {
+    await createPost({ name: 'My Game', difficulty: 'hard' });
+
+    expect(mock.submissions[0]?.title).toBe('Reddword — My Game (Hard)');
+    expect(mock.submissions[0]?.postData).toEqual({
+      name: 'My Game',
+      difficulty: 'hard',
+    });
+  });
+
+  it('adds a code when a chosen name is already taken', async () => {
+    await createPost({ name: 'My Game' });
+    const second = await createPost({ name: 'My Game' }, sequence([0.5]));
+
+    expect(second.id).toBe('t3_2');
+    expect(mock.submissions[1]?.title).toMatch(
+      /^Reddword — My Game [A-Z0-9]{3} \(Easy\)$/
+    );
   });
 
   it('fails loudly when every name has already been claimed', async () => {
@@ -79,12 +104,20 @@ describe('createPost', () => {
     mock.redis.hSetNX = async () => 0;
 
     try {
-      await expect(createPost(sequence([0, 0]))).rejects.toThrow(
+      await expect(createPost({}, sequence([0, 0]))).rejects.toThrow(
         'Could not claim a unique game name'
       );
       expect(mock.submissions).toHaveLength(0);
     } finally {
       mock.redis.hSetNX = original;
     }
+  });
+});
+
+describe('postDifficulty', () => {
+  it('reads the difficulty stored on a post', () => {
+    expect(postDifficulty({ difficulty: 'medium' })).toBe('medium');
+    expect(postDifficulty({ difficulty: 'nonsense' })).toBe('easy');
+    expect(postDifficulty(undefined)).toBe('easy');
   });
 });

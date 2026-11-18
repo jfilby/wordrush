@@ -4,11 +4,7 @@ import { StrictMode, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CellPos } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
-import {
-  DIFFICULTIES,
-  DIFFICULTY_LABELS,
-  GRID_SIZES,
-} from '../shared/difficulty';
+import { DIFFICULTY_LABELS } from '../shared/difficulty';
 import { ClueBar, ClueLists } from './components/Clues';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DragBoard } from './components/DragBoard';
@@ -112,26 +108,6 @@ export const App = () => {
             </span>
           </div>
         </header>
-
-        <div
-          role="group"
-          aria-label="Difficulty"
-          className="flex flex-wrap items-center justify-center gap-1.5"
-        >
-          {DIFFICULTIES.map((tier) => (
-            <Button
-              key={tier}
-              variant={game.difficulty === tier ? 'primary' : 'secondary'}
-              onClick={() => game.selectDifficulty(tier)}
-              className="px-3 py-1.5 text-xs"
-            >
-              {DIFFICULTY_LABELS[tier]}
-              <span className="opacity-70">
-                {GRID_SIZES[tier]}x{GRID_SIZES[tier]}
-              </span>
-            </Button>
-          ))}
-        </div>
 
         {game.completion && (
           <Alert tone="success">

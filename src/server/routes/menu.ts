@@ -1,24 +1,48 @@
 import { Hono } from 'hono';
 import type { UiResponse } from '@devvit/web/shared';
 import { context } from '@devvit/web/server';
-import { compactPost, createPost } from '../core/post';
+import {
+  DEFAULT_DIFFICULTY,
+  DIFFICULTIES,
+  DIFFICULTY_LABELS,
+} from '../../shared/difficulty';
+import { compactPost } from '../core/post';
 
 export const menu = new Hono();
 
-menu.post('/post-create', async (c) => {
-  try {
-    const post = await createPost();
-    return c.json<UiResponse>(
-      {
-        navigateTo: `https://reddit.com/r/${context.subredditName}/comments/${post.id}`,
+menu.post('/post-create', async (c) =>
+  c.json<UiResponse>({
+    showForm: {
+      name: 'postCreate',
+      form: {
+        title: 'Create a crossword race',
+        description: 'Name this game and choose its difficulty.',
+        fields: [
+          {
+            type: 'string',
+            name: 'name',
+            label: 'Game name',
+            helpText: 'Leave blank for a generated name.',
+            placeholder: 'The Drowsy Cartographer',
+          },
+          {
+            type: 'select',
+            name: 'difficulty',
+            label: 'Difficulty',
+            options: DIFFICULTIES.map((tier) => ({
+              label: DIFFICULTY_LABELS[tier],
+              value: tier,
+            })),
+            defaultValue: [DEFAULT_DIFFICULTY],
+            required: true,
+          },
+        ],
+        acceptLabel: 'Create post',
+        cancelLabel: 'Cancel',
       },
-      200
-    );
-  } catch (error) {
-    console.error(`Error creating post: ${error}`);
-    return c.json<UiResponse>({ showToast: 'Failed to create post' }, 400);
-  }
-});
+    },
+  })
+);
 
 menu.post('/post-compact', async (c) => {
   try {

@@ -60,3 +60,20 @@ export const uniqueName = async (deps: NameDeps): Promise<string> => {
 
   throw new Error('Could not claim a unique game name');
 };
+
+/** Claims a chosen name, adding a code if it is already taken. */
+export const claimName = async (
+  deps: NameDeps,
+  chosen: string
+): Promise<string> => {
+  const random = deps.random ?? Math.random;
+  const base = chosen.trim().replace(/\s+/g, ' ').slice(0, 60);
+  if (base === '') throw new Error('Game name cannot be empty');
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    const name = attempt === 0 ? base : `${base} ${code(random)}`;
+    if (await claim(deps, name)) return name;
+  }
+
+  throw new Error('Could not claim a unique game name');
+};

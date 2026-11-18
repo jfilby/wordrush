@@ -18,7 +18,9 @@ collision fallback appends a short code, as in `The Drowsy Cartographer 4KQ`.
   lowercase name. A claim that loses the race is retried.
 - Plain names are tried first; if none is free, coded names are tried. The
   generator fails loudly if every attempt collides.
-- The post title is `Reddword — <name>`, and the name is stored in
-  `postData.name` so the game can refer to itself later.
+- Moderators can enter their own name in the create form. It is claimed the
+  same way, with a short code appended if it is already taken.
+- The post title is `Reddword — <name> (<Difficulty>)`, and the name and
+  difficulty are stored in `postData` so the game can refer to itself later.
 - Posts created before this change have no `name` in their post data; they keep
   their existing title.

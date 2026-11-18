@@ -9,7 +9,6 @@ import {
   toPuzzleView,
   type PuzzleSpec,
 } from '../../shared/crossword';
-import { isDifficulty } from '../../shared/difficulty';
 import { useGame } from './useGame';
 
 const spec: PuzzleSpec = {
@@ -40,14 +39,12 @@ const json = (body: unknown): Response =>
 /** The parts of the hook this test drives. */
 type GameView = {
   status: 'loading' | 'ready' | 'error';
-  difficulty: string;
   letters: string[];
   score: number;
   placeTile: (tileId: string, pos: CellPos) => void;
   moveTile: (tileId: string, pos: CellPos) => void;
   returnTile: (tileId: string) => void;
   rack: RackTile[];
-  selectDifficulty: (difficulty: 'easy' | 'medium' | 'hard') => void;
   endTurn: () => Promise<void>;
 };
 
@@ -64,7 +61,7 @@ const Probe = () => {
 describe('useGame', () => {
   let container: HTMLDivElement;
   let root: Root;
-  let turns: { difficulty: string; letters: string[]; rack: RackTile[] }[];
+  let turns: { letters: string[]; rack: RackTile[] }[];
   let loads: string[];
 
   beforeEach(() => {
@@ -100,18 +97,13 @@ describe('useGame', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url.startsWith('/api/game?')) {
+        if (url === '/api/game') {
           loads.push(url);
-          const requested = new URL(url, 'http://localhost').searchParams.get(
-            'difficulty'
-          );
-          const difficulty = isDifficulty(requested) ? requested : 'easy';
-          return json({ ...loaded, difficulty });
+          return json(loaded);
         }
         if (url.endsWith('/api/game/letters')) return json({ type: 'saved' });
         if (url.endsWith('/api/game/turn')) {
           const body = JSON.parse(String(init?.body)) as {
-            difficulty: string;
             letters: string[];
             rack: RackTile[];
           };
@@ -206,24 +198,22 @@ describe('useGame', () => {
     expect(turns).toHaveLength(0);
   });
 
-  it('loads the chosen difficulty on every game request', async () => {
+  it('leaves the difficulty to the post on every game request', async () => {
     await act(async () => {
       root.render(createElement(Probe));
     });
     await settle();
-    expect(loads[0]).toContain('difficulty=easy');
-
-    await act(async () => {
-      game?.selectDifficulty('hard');
-    });
-    await settle();
-    expect(game?.difficulty).toBe('hard');
-    expect(loads[1]).toContain('difficulty=hard');
+    expect(loads).toEqual(['/api/game']);
 
     act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
     await act(async () => {
       await game?.endTurn();
     });
-    expect(turns.at(-1)?.difficulty).toBe('hard');
+
+    const paths = vi
+      .mocked(fetch)
+      .mock.calls.map((call) => String(call[0]));
+    expect(paths).not.toContainEqual(expect.stringContaining('difficulty='));
+    expect(turns.at(-1)?.letters).toEqual(['C..', '...', '...']);
   });
 });

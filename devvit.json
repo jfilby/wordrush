@@ -22,7 +22,7 @@
     "items": [
       {
         "label": "Create a new post",
-        "description": "Start a new crossword race",
+        "description": "Name a game and pick its difficulty",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
@@ -36,6 +36,9 @@
         "endpoint": "/internal/menu/post-compact"
       }
     ]
+  },
+  "forms": {
+    "postCreate": "/internal/form/post-create-submit"
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install"

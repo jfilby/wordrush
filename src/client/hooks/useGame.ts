@@ -22,7 +22,6 @@ import {
   cellKey,
   orderedEntries,
 } from '../../shared/crossword';
-import { DEFAULT_DIFFICULTY, type Difficulty } from '../../shared/difficulty';
 
 export type Cursor = CellPos & { direction: Direction };
 
@@ -34,7 +33,6 @@ type PuzzleIndex = {
 type State = {
   status: 'loading' | 'ready' | 'error';
   error: string | null;
-  difficulty: Difficulty;
   puzzle: PuzzleView | null;
   letters: string[];
   rack: RackTile[];
@@ -59,7 +57,6 @@ type State = {
 const initialState: State = {
   status: 'loading',
   error: null,
-  difficulty: DEFAULT_DIFFICULTY,
   puzzle: null,
   letters: [],
   rack: [],
@@ -155,7 +152,6 @@ const prunePlacements = (
 const stateFromGame = (data: GameResponse): State => ({
   status: 'ready',
   error: null,
-  difficulty: data.difficulty,
   puzzle: data.puzzle,
   letters: data.letters,
   rack: data.rack,
@@ -187,15 +183,12 @@ export const useGame = () => {
     let cancelled = false;
     const load = async () => {
       try {
-        const response = await fetch(
-          `/api/game?difficulty=${state.difficulty}`
-        );
+        const response = await fetch('/api/game');
         const data: GameResponse | ErrorResponse = await response.json();
         if (cancelled) return;
         if (data.type !== 'game') {
           setState({
             ...initialState,
-            difficulty: state.difficulty,
             status: 'error',
             error: data.message,
           });
@@ -212,7 +205,6 @@ export const useGame = () => {
         console.error('Failed to load crossword', error);
         setState({
           ...initialState,
-          difficulty: state.difficulty,
           status: 'error',
           error: 'Could not load the puzzle. Try refreshing.',
         });
@@ -222,24 +214,13 @@ export const useGame = () => {
     return () => {
       cancelled = true;
     };
-  }, [state.difficulty]);
+  }, []);
 
   useEffect(() => {
     if (state.status !== 'ready' || state.completion) return;
     const id = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(id);
   }, [state.status, state.completion]);
-
-  /** Switches tiers; the load effect then fetches that tier's attempt. */
-  const selectDifficulty = useCallback((next: Difficulty) => {
-    savedRef.current = '';
-    submittedRef.current = '';
-    setState((prev) =>
-      prev.difficulty === next
-        ? prev
-        : { ...initialState, difficulty: next, username: prev.username }
-    );
-  }, []);
 
   // Persist progress after a short idle period.
   useEffect(() => {
@@ -252,7 +233,6 @@ export const useGame = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          difficulty: state.difficulty,
           letters: state.letters,
           rack: state.rack,
         }),
@@ -261,13 +241,7 @@ export const useGame = () => {
       });
     }, 600);
     return () => clearTimeout(timer);
-  }, [
-    state.letters,
-    state.rack,
-    state.difficulty,
-    state.status,
-    state.completion,
-  ]);
+  }, [state.letters, state.rack, state.status, state.completion]);
 
   const selectCell = useCallback(
     (pos: CellPos) => {
@@ -446,7 +420,6 @@ export const useGame = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          difficulty: state.difficulty,
           letters: state.letters,
           rack: state.rack,
         }),
@@ -488,7 +461,6 @@ export const useGame = () => {
     state.endingTurn,
     state.letters,
     state.rack,
-    state.difficulty,
   ]);
 
   const restart = useCallback(async () => {
@@ -505,7 +477,7 @@ export const useGame = () => {
       const response = await fetch('/api/game/restart', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ difficulty: state.difficulty }),
+        body: JSON.stringify({}),
       });
       const data: GameResponse | ErrorResponse = await response.json();
       if (data.type !== 'game') {
@@ -532,7 +504,6 @@ export const useGame = () => {
     state.restarting,
     state.submitting,
     state.endingTurn,
-    state.difficulty,
   ]);
 
   const submit = useCallback(async () => {
@@ -547,7 +518,6 @@ export const useGame = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          difficulty: state.difficulty,
           letters: state.letters,
         }),
       });
@@ -588,7 +558,6 @@ export const useGame = () => {
     state.completion,
     state.submitting,
     state.letters,
-    state.difficulty,
   ]);
 
   const filledSnapshot =
@@ -637,7 +606,6 @@ export const useGame = () => {
       !state.restarting &&
       !state.submitting &&
       !state.endingTurn,
-    selectDifficulty,
     selectCell,
     selectEntry,
     nextEntry,
