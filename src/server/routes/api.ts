@@ -117,6 +117,9 @@ const mutationFailed = (c: Context, error: unknown) => {
       409
     );
   }
+  if (error instanceof Error && error.message === 'Too many letters placed in one turn') {
+    return c.json<ErrorResponse>({ type: 'error', message: error.message }, 400);
+  }
   console.error('Move failed:', error);
   return c.json<ErrorResponse>(
     { type: 'error', message: 'Could not complete the move' },

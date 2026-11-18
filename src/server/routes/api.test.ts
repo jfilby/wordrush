@@ -196,6 +196,19 @@ describe('game API', () => {
     expect(game.difficulty).toBe('easy');
   });
 
+  it('rejects a turn that places more letters than a rack holds', async () => {
+    await getGame();
+    const response = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ letters: puzzle.solution, rack: [] }),
+    });
+    expect(response.status).toBe(400);
+    expect((await getGame()).letters.join('')).not.toContain(
+      puzzle.solution.join('')
+    );
+  });
+
   it('rejects concurrent turns on the shared board', async () => {
     const game = await getGame();
     const lockKey = 'reddword:t3_test:easy:lock';
@@ -589,6 +602,7 @@ describe('game API', () => {
     almost[0] = '#.AD#';
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
+    board.set('letters', JSON.stringify(almost));
     board.set('inventory', JSON.stringify(['B']));
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {

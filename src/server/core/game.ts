@@ -593,6 +593,20 @@ const judgeTurn = async (params: {
     parseLetters(stored.letters, puzzle)
   );
   if (isSolved(puzzle, board.letters)) return null;
+
+  // A rack holds at most five tiles, so no turn may place more than that.
+  // Without this bound a client could fill the whole grid in one request.
+  let placed = 0;
+  for (let row = 0; row < puzzle.size; row += 1) {
+    for (let col = 0; col < puzzle.size; col += 1) {
+      const char = letters[row]?.[col] ?? EMPTY;
+      if (!/[A-Z]/.test(char)) continue;
+      if ((board.letters[row]?.[col] ?? EMPTY) !== EMPTY) continue;
+      placed += 1;
+    }
+  }
+  if (placed > RACK_SIZE) throw new Error('Too many letters placed in one turn');
+
   const turn = (positiveNumber(stored.turn) ?? 1) + 1;
 
   const human = judgeMove({
