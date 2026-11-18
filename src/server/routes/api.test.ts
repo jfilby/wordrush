@@ -163,6 +163,21 @@ const setChar = (letters: string[], pos: CellPos, char: string): string[] =>
 const answerAt = (pos: CellPos): string =>
   puzzle.solution[pos.row]?.[pos.col] ?? 'A';
 
+const makeTiles = (letters: string[], prefix = 'p'): RackTile[] =>
+  letters.map((letter, index) => ({
+    id: `${prefix}-${index}-${letter}`,
+    letter,
+  }));
+
+/** Overwrites the server-side rack so a test can issue exact letters. */
+const issueRack = (userId: string, rack: RackTile[]): RackTile[] => {
+  const key = `reddword:t3_test:easy:attempt:${userId}`;
+  const hash = mock.hashes.get(key) ?? new Map<string, string>();
+  hash.set('rack', JSON.stringify(rack));
+  mock.hashes.set(key, hash);
+  return rack;
+};
+
 beforeEach(() => {
   mock.hashes.clear();
   mock.zsets.clear();
@@ -207,6 +222,94 @@ describe('game API', () => {
     expect((await getGame()).letters.join('')).not.toContain(
       puzzle.solution.join('')
     );
+  });
+
+  it('rejects a letter the player was never issued', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    issueRack('u1', makeTiles(['B'], 'issued'));
+    const planted = setChar(game.letters, white, 'C');
+
+    const response = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ letters: planted, rack: [] }),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('rejects rack tiles that were never issued', async () => {
+    await getGame();
+    const response = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        letters: puzzle.solution.map((row) => row.replace(/[A-Z]/g, '.')),
+        rack: [{ id: 'forged', letter: 'B' }],
+      }),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('rejects a forged letter on an issued tile', async () => {
+    await getGame();
+    const issued = mock.hashes.get('reddword:t3_test:easy:attempt:u1');
+    if (!issued) throw new Error('attempt missing');
+    const rack = JSON.parse(issued.get('rack') ?? '[]') as RackTile[];
+    const first = rack[0];
+    if (!first) throw new Error('rack empty');
+    const forged = { id: first.id, letter: first.letter === 'Z' ? 'Y' : 'Z' };
+
+    const response = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        letters: puzzle.solution.map((row) => row.replace(/[A-Z]/g, '.')),
+        rack: [forged, ...rack.slice(1)],
+      }),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('returns the original tile when a placed letter is wrong', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    const [wrongTile] = makeTiles(['Z'], 'issued-wrong');
+    if (!wrongTile) throw new Error('tile missing');
+    issueRack('u1', [wrongTile]);
+
+    const judged = await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(game.letters, white, 'Z'),
+      rack: [],
+    });
+    expect(judged.returned).toBe(1);
+    expect(judged.rack.map((tile) => tile.id)).toContain(wrongTile.id);
+  });
+
+  it('keeps tile identity through a saved pending placement', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    const answer = answerAt(white);
+    const [answerTile] = makeTiles([answer], 'issued-answer');
+    if (!answerTile) throw new Error('tile missing');
+    issueRack('u1', [answerTile]);
+
+    const placed = setChar(game.letters, white, answer);
+    await postJson<SaveLettersResponse>('/game/letters', {
+      letters: placed,
+      rack: [],
+    });
+    const reloaded = await getGame();
+    expect(reloaded.letters[white.row]?.[white.col]).toBe(answer);
+
+    const judged = await postJson<EndTurnResponse>('/game/turn', {
+      letters: reloaded.letters,
+      rack: reloaded.rack,
+    });
+    expect(judged).toMatchObject({ score: 1, returned: 0 });
   });
 
   it('rejects concurrent turns on the shared board', async () => {
@@ -254,17 +357,21 @@ describe('game API', () => {
 
   it('persists progress and rejects an empty grid', async () => {
     const game = await getGame();
-    const letters = game.letters.map((row) => row.replaceAll('.', 'A'));
+    let letters = game.letters;
+    for (const cell of puzzle.cells.filter((cell) => !cell.block).slice(0, 5)) {
+      letters = setChar(letters, cell, 'A');
+    }
+    issueRack('u1', makeTiles(Array<string>(5).fill('A'), 'save'));
 
     const saved = await postJson<SaveLettersResponse>('/game/letters', {
       letters,
-      rack: game.rack,
+      rack: [],
     });
     expect(saved.type).toBe('saved');
 
     const reloaded = await getGame();
     expect(reloaded.letters).toEqual(letters);
-    expect(reloaded.rack).toEqual(game.rack);
+    expect(reloaded.rack).toEqual([]);
 
     const invalid = await api.request('/game/letters', {
       method: 'POST',
@@ -277,8 +384,14 @@ describe('game API', () => {
   it('refills the rack when a turn ends', async () => {
     const game = await getGame();
     const kept = game.rack.slice(0, 2);
+    const targets = puzzle.cells.filter((cell) => !cell.block).slice(0, 3);
+    const answerTiles = makeTiles(targets.map((cell) => answerAt(cell)));
+    issueRack('u1', [...answerTiles, ...kept]);
+    let letters = game.letters;
+    for (const cell of targets) letters = setChar(letters, cell, answerAt(cell));
+
     const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
+      letters,
       rack: kept,
     });
 
@@ -309,14 +422,19 @@ describe('game API', () => {
       second,
       answerAt(second)
     );
+    const unused = makeTiles(['X', 'Y', 'Z'], 'unused');
+    issueRack('u1', [
+      ...makeTiles([answerAt(first), answerAt(second)], 'first'),
+      ...unused,
+    ]);
     await postJson<SaveLettersResponse>('/game/letters', {
       letters: placed,
-      rack: game.rack,
+      rack: unused,
     });
 
     const judged = await postJson<EndTurnResponse>('/game/turn', {
       letters: placed,
-      rack: game.rack,
+      rack: unused,
     });
     expect(judged).toMatchObject({ turn: 2, score: 2, delta: 2, returned: 0 });
     expect(judged.letters[first.row]?.[first.col]).toBe(answerAt(first));
@@ -329,6 +447,7 @@ describe('game API', () => {
     if (!empty) throw new Error('no empty square left');
     const wrongLetter = 'Z';
     const wrong = setChar(judged.letters, empty, wrongLetter);
+    issueRack('u1', makeTiles([wrongLetter], 'wrong'));
     const scored = await postJson<EndTurnResponse>('/game/turn', {
       letters: wrong,
       rack: [],
@@ -372,21 +491,28 @@ describe('game API', () => {
     mock.hashes.set(AI_KEY, ai);
 
     let letters = game.letters;
-    for (const cell of across.cells.slice(0, 2)) {
+    const firstTwo = across.cells.slice(0, 2);
+    for (const cell of firstTwo) {
       letters = setChar(letters, cell, answerAt(cell));
     }
+    const spare = makeTiles(['X', 'Y', 'Z'], 'spare');
+    issueRack('u1', [
+      ...makeTiles(firstTwo.map((cell) => answerAt(cell)), 'partial'),
+      ...spare,
+    ]);
     const partial = await postJson<EndTurnResponse>('/game/turn', {
       letters,
-      rack: game.rack,
+      rack: spare,
     });
     expect(partial).toMatchObject({ score: 2, delta: 2 });
 
     const last = across.cells[2];
     if (!last) throw new Error('entry too short');
     letters = setChar(partial.letters, last, answerAt(last));
+    issueRack('u1', makeTiles([answerAt(last)], 'last'));
     const complete = await postJson<EndTurnResponse>('/game/turn', {
       letters,
-      rack: partial.rack,
+      rack: [],
     });
     // Three letters (+3) plus the completed BAD entry (+3).
     expect(complete).toMatchObject({ score: 6, delta: 4, returned: 0 });
@@ -405,17 +531,18 @@ describe('game API', () => {
     const white = puzzle.cells.find((cell) => !cell.block);
     if (!white) throw new Error('puzzle too small');
     const placed = setChar(game.letters, white, answerAt(white));
+    issueRack('u1', makeTiles([answerAt(white)], 'lock'));
 
-    await postJson<EndTurnResponse>('/game/turn', {
+    const first = await postJson<EndTurnResponse>('/game/turn', {
       letters: placed,
-      rack: game.rack,
+      rack: [],
     });
 
     const wrongLetter = answerAt(white) === 'Z' ? 'Y' : 'Z';
     const overwritten = setChar(placed, white, wrongLetter);
     const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters: overwritten,
-      rack: [],
+      rack: first.rack,
     });
 
     expect(ended.letters[white.row]?.[white.col]).toBe(answerAt(white));
@@ -450,10 +577,11 @@ describe('game API', () => {
     const white = puzzle.cells.find((cell) => !cell.block);
     if (!white) throw new Error('puzzle too small');
     const placed = setChar(game.letters, white, answerAt(white));
+    issueRack('u1', makeTiles([answerAt(white)], 'independent'));
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters: placed,
-      rack: game.rack,
+      rack: [],
     });
 
     expect(ended.score).toBe(1);
@@ -487,9 +615,10 @@ describe('game API', () => {
     const white = puzzle.cells.find((cell) => !cell.block);
     if (!white) throw new Error('puzzle too small');
     const placed = setChar(game.letters, white, answerAt(white));
+    issueRack('u1', makeTiles([answerAt(white)], 'reset'));
     await postJson<EndTurnResponse>('/game/turn', {
       letters: placed,
-      rack: game.rack,
+      rack: [],
     });
     expect((await getGame()).score).toBe(1);
 
@@ -511,6 +640,7 @@ describe('game API', () => {
     const [first, second] = whites;
     if (!first || !second) throw new Error('puzzle too small');
     const played = setChar(setChar(game.letters, first, 'Z'), second, 'Z');
+    issueRack('u1', makeTiles(['Z', 'Z'], 'miss'));
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters: played,
@@ -534,6 +664,7 @@ describe('game API', () => {
       answerAt(third)
     );
 
+    issueRack('u1', makeTiles(['Z', 'Z', answerAt(third)], 'mixed'));
     const judged = await postJson<EndTurnResponse>('/game/turn', {
       letters: played,
       rack: [],
@@ -561,10 +692,12 @@ describe('game API', () => {
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
     board.set('letters', JSON.stringify(saved));
+    const partial = game.rack.slice(0, 3);
+    issueRack('u1', partial);
 
     const judged = await postJson<EndTurnResponse>('/game/turn', {
       letters: saved,
-      rack: [],
+      rack: partial,
     });
 
     expect(judged).toMatchObject({ delta: -1, returned: 1, score: -1 });
@@ -582,9 +715,14 @@ describe('game API', () => {
       second,
       answerAt(second)
     );
+    const spare = makeTiles(['X', 'Y', 'Z'], 'step');
+    issueRack('u1', [
+      ...makeTiles([answerAt(first), answerAt(second)], 'step-answer'),
+      ...spare,
+    ]);
     const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters: placed,
-      rack: game.rack,
+      rack: spare,
     });
     expect(ended.score).toBe(2);
 
@@ -604,6 +742,7 @@ describe('game API', () => {
     if (!board) throw new Error('board missing');
     board.set('letters', JSON.stringify(almost));
     board.set('inventory', JSON.stringify(['B']));
+    issueRack('u1', []);
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters: almost,
@@ -644,6 +783,7 @@ describe('game API', () => {
     if (!board) throw new Error('board missing');
     board.set('letters', JSON.stringify(almost));
     board.set('inventory', JSON.stringify(['A', 'D']));
+    issueRack('u1', []);
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters: almost,
@@ -718,9 +858,10 @@ describe('game API', () => {
     const white = puzzle.cells.find((cell) => !cell.block);
     if (!white) throw new Error('puzzle too small');
     const placed = setChar(game.letters, white, answerAt(white));
+    issueRack('u1', makeTiles([answerAt(white)], 'solver'));
     await postJson<EndTurnResponse>('/game/turn', {
       letters: placed,
-      rack: game.rack,
+      rack: [],
     });
     expect((await getGame()).score).toBe(1);
 

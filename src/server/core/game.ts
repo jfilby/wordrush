@@ -206,6 +206,96 @@ const parseRack = (raw: string | undefined): RackTile[] | null => {
   return null;
 };
 
+/** Cell key to the tile placed there this turn. */
+type PendingMap = Readonly<Record<string, RackTile>>;
+
+/** Parses pending placements; legacy letter-only values get fresh tiles. */
+const parsePending = (raw: string | undefined): PendingMap => {
+  if (raw === undefined) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, RackTile> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!/^\d+:\d+$/.test(key)) continue;
+      if (typeof value === 'string' && /^[A-Z]$/.test(value)) {
+        result[key] = makeTile(value);
+        continue;
+      }
+      if (
+        typeof value === 'object' &&
+        value !== null &&
+        'id' in value &&
+        'letter' in value &&
+        typeof value.id === 'string' &&
+        typeof value.letter === 'string' &&
+        /^[A-Z]$/.test(value.letter)
+      ) {
+        result[key] = { id: value.id, letter: value.letter };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * Maps newly filled cells to the issued tiles that supply their letters.
+ * The client's rack is only a statement of which tiles remain; every tile
+ * must already have been issued, and every placed letter must match one.
+ */
+const resolvePlacements = (
+  board: LetterGrid,
+  letters: LetterGrid,
+  issued: readonly RackTile[],
+  remaining: readonly RackTile[]
+): { placements: Record<string, RackTile>; rack: RackTile[] } => {
+  const remainingIds = new Set(remaining.map((tile) => tile.id));
+  if (remainingIds.size !== remaining.length) {
+    throw new Error('Rack contains duplicate tiles');
+  }
+  const held: RackTile[] = [];
+  for (const tile of remaining) {
+    const issuedTile = issued.find((item) => item.id === tile.id);
+    if (issuedTile === undefined) {
+      throw new Error('Rack contains a tile that was not issued');
+    }
+    if (issuedTile.letter !== tile.letter) {
+      throw new Error('Rack tile letter does not match the issued tile');
+    }
+    held.push(issuedTile);
+  }
+
+  const used = issued.filter((tile) => !remainingIds.has(tile.id));
+  const cells: { key: string; letter: string }[] = [];
+  for (let row = 0; row < board.length; row += 1) {
+    for (let col = 0; col < (board[row]?.length ?? 0); col += 1) {
+      const char = letters[row]?.[col] ?? EMPTY;
+      const previous = board[row]?.[col] ?? EMPTY;
+      if (char === previous || /[A-Z]/.test(previous)) continue;
+      if (!/^[A-Z]$/.test(char)) continue;
+      cells.push({ key: cellKey({ row, col }), letter: char });
+    }
+  }
+  if (cells.length !== used.length) {
+    throw new Error('Placements do not match the rack');
+  }
+
+  const pool = [...used];
+  const placements: Record<string, RackTile> = {};
+  for (const cell of cells) {
+    const index = pool.findIndex((tile) => tile.letter === cell.letter);
+    if (index < 0) throw new Error('Placed letter is not in the rack');
+    const [tile] = pool.splice(index, 1);
+    if (!tile) throw new Error('Placed letter is not in the rack');
+    placements[cell.key] = tile;
+  }
+  return { placements, rack: held };
+};
+
 /** Shuffled solution letters for every cell that still needs one. */
 const initialInventory = (
   puzzle: Crossword,
@@ -283,15 +373,16 @@ const scoreFor = (
 /** Restores unsaved placements without overwriting letters already judged. */
 const overlayPending = (
   letters: LetterGrid,
-  pending: Readonly<Record<string, string>>
+  pending: PendingMap
 ): string[] => {
   const result = [...letters];
-  for (const [key, char] of Object.entries(pending)) {
+  for (const [key, tile] of Object.entries(pending)) {
     const [row, col] = key.split(':').map(Number);
     if (row === undefined || col === undefined) continue;
     const line = result[row] ?? '';
-    if (line[col] !== EMPTY || !/^[A-Z]$/.test(char)) continue;
-    result[row] = line.slice(0, col) + char + line.slice(col + 1);
+    if (line[col] !== EMPTY || !/^[A-Z]$/.test(tile.letter)) continue;
+    result[row] =
+      line.slice(0, col) + tile.letter + line.slice(col + 1);
   }
   return result;
 };
@@ -334,7 +425,7 @@ export const loadAttempt = async (
     puzzle,
     parseLetters(stored.letters, puzzle)
   );
-  const letters = overlayPending(board.letters, parseMap(stored.pending));
+  const letters = overlayPending(board.letters, parsePending(stored.pending));
   const misses = missesNumber(stored.misses);
   const score = scoreFor(puzzle, board, misses, userId);
   const storedRack = parseRack(stored.rack);
@@ -372,7 +463,7 @@ export const loadAttempt = async (
 };
 
 /** Saves unjudged placements separately from the shared board. */
-export const saveState = async (
+const saveStateUnlocked = async (
   postId: string,
   difficulty: Difficulty,
   userId: string,
@@ -382,22 +473,36 @@ export const saveState = async (
 ): Promise<void> => {
   const key = attemptKey(postId, difficulty, userId);
   if ((await redis.hGet(key, 'elapsedMs')) !== undefined) return;
+  const stored = await redis.hGetAll(key);
   const board = await loadBoard(postId, difficulty, puzzle, emptyGrid(puzzle));
-  const pending: Record<string, string> = {};
-  for (let row = 0; row < puzzle.size; row += 1) {
-    const line = letters[row] ?? '';
-    for (let col = 0; col < puzzle.size; col += 1) {
-      const char = line[col] ?? EMPTY;
-      if (char === (board.letters[row]?.[col] ?? EMPTY)) continue;
-      if (/^[A-Z]$/.test(char)) pending[cellKey({ row, col })] = char;
-    }
-  }
+  const issued = [
+    ...(parseRack(stored.rack) ?? []),
+    ...Object.values(parsePending(stored.pending)),
+  ];
+  const { placements: pending, rack: held } = resolvePlacements(
+    board.letters,
+    letters,
+    issued,
+    rack
+  );
   await redis.hSet(key, {
     letters: JSON.stringify(letters),
-    rack: JSON.stringify(rack),
+    rack: JSON.stringify(held),
     pending: JSON.stringify(pending),
   });
 };
+
+export const saveState = async (
+  postId: string,
+  difficulty: Difficulty,
+  userId: string,
+  letters: LetterGrid,
+  rack: readonly RackTile[],
+  puzzle: Crossword
+): Promise<void> =>
+  await withLock(postId, difficulty, () =>
+    saveStateUnlocked(postId, difficulty, userId, letters, rack, puzzle)
+  );
 
 /**
  * Takes every wrong letter off the board and returns its tile to the rack.
@@ -406,7 +511,8 @@ export const saveState = async (
  */
 const reclaimWrongLetters = (
   puzzle: Crossword,
-  letters: LetterGrid
+  letters: LetterGrid,
+  placements: PendingMap
 ): { letters: string[]; returned: RackTile[]; cleared: CellPos[] } => {
   const returned: RackTile[] = [];
   const cleared: CellPos[] = [];
@@ -416,8 +522,9 @@ const reclaimWrongLetters = (
       .map((char, col) => {
         if (!/[A-Z]/.test(char)) return char;
         if (puzzle.solution[row]?.[col] === char) return char;
-        returned.push(makeTile(char));
-        cleared.push({ row, col });
+        const pos = { row, col };
+        returned.push(placements[cellKey(pos)] ?? makeTile(char));
+        cleared.push(pos);
         return EMPTY;
       })
       .join('')
@@ -495,6 +602,7 @@ const judgeMove = (params: {
   board: Board;
   letters: LetterGrid;
   rack: readonly RackTile[];
+  placements: PendingMap;
   playerId: string;
   misses: number;
   storedScore: number;
@@ -507,10 +615,10 @@ const judgeMove = (params: {
   returned: number;
   completed: string[];
 } => {
-  const { puzzle, board, letters, rack, playerId, misses, storedScore } =
+  const { puzzle, board, letters, rack, placements, playerId, misses, storedScore } =
     params;
   const applied = applyPlacements(board, letters, playerId);
-  const judged = reclaimWrongLetters(puzzle, applied.letters);
+  const judged = reclaimWrongLetters(puzzle, applied.letters, placements);
   const owners = { ...applied.owners };
   for (const cell of judged.cleared) delete owners[cellKey(cell)];
   const completion = updateCompleters(
@@ -607,13 +715,24 @@ const judgeTurn = async (params: {
   }
   if (placed > RACK_SIZE) throw new Error('Too many letters placed in one turn');
 
+  const issued = [
+    ...(parseRack(stored.rack) ?? []),
+    ...Object.values(parsePending(stored.pending)),
+  ];
+  const { placements, rack: held } = resolvePlacements(
+    board.letters,
+    letters,
+    issued,
+    rack
+  );
   const turn = (positiveNumber(stored.turn) ?? 1) + 1;
 
   const human = judgeMove({
     puzzle,
     board,
     letters,
-    rack,
+    rack: held,
+    placements,
     playerId: userId,
     misses: missesNumber(stored.misses),
     storedScore: scoreNumber(stored.score),
@@ -637,11 +756,18 @@ const judgeTurn = async (params: {
       letters: board.letters,
       rack: ai.rack,
     });
+    const { placements: aiPlacements, rack: aiHeld } = resolvePlacements(
+      board.letters,
+      move.letters,
+      ai.rack,
+      move.rack
+    );
     const judgedAi = judgeMove({
       puzzle,
       board,
       letters: move.letters,
-      rack: move.rack,
+      rack: aiHeld,
+      placements: aiPlacements,
       playerId: AI_ID,
       misses: missesNumber(ai.stored.misses),
       storedScore: scoreNumber(ai.stored.score),

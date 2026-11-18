@@ -29,9 +29,17 @@ Each attempt keeps its own rack, misses, score, and turn count. A player is
 scored only on letters they placed and words they completed, so both scores
 stay independent on one board.
 
+The server issues every tile from the shared inventory and stores the rack in
+the attempt. The rack sent by the client only states which issued tiles remain:
+each newly filled cell must consume one of those tiles with a matching letter.
+Fabricated tiles, unused tiles dropped from the rack, altered letters on an
+issued tile, and letters that match no issued tile are rejected with 400. A
+wrong letter returns with the same tile that placed it.
+
 Unjudged drag placements are saved as a separate `pending` map in the attempt.
-They are overlaid on the shared board when the game loads, and cleared when a
-turn is judged.
+Each entry records the cell key and the tile placed there, so tile identity
+survives a save. The map is overlaid on the shared board when the game loads,
+and cleared when a turn is judged.
 
 ## Turn flow
 
@@ -41,10 +49,10 @@ turn is judged.
 3. The AI takes its turn on the updated board.
 4. The final board and both summaries return in `EndTurnResponse`.
 
-Turns, submits, and restarts hold one lock per post and difficulty, so two
-requests cannot read and rewrite the same shared board. A contested request
-is answered with 409. A turn may place at most `RACK_SIZE` letters; the
-rack's letters are not otherwise verified against the grid.
+Turns, saves, submits, and restarts hold one lock per post and difficulty, so
+two requests cannot read and rewrite the same shared board or attempt. A
+contested request is answered with 409. A turn may place at most `RACK_SIZE`
+letters as well.
 
 Restart clears the shared board, the AI attempt, and every player's attempt
 so no stale rack or score survives against the fresh board. Leaderboard

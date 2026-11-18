@@ -110,6 +110,15 @@ const gamePayload = async (
 const missingPost = (c: Context) =>
   c.json<ErrorResponse>({ type: 'error', message: 'postId is required' }, 400);
 
+const invalidMoves = new Set([
+  'Too many letters placed in one turn',
+  'Rack contains duplicate tiles',
+  'Rack contains a tile that was not issued',
+  'Rack tile letter does not match the issued tile',
+  'Placements do not match the rack',
+  'Placed letter is not in the rack',
+]);
+
 const mutationFailed = (c: Context, error: unknown) => {
   if (error instanceof Error && error.message === 'A turn is already in progress') {
     return c.json<ErrorResponse>(
@@ -117,7 +126,7 @@ const mutationFailed = (c: Context, error: unknown) => {
       409
     );
   }
-  if (error instanceof Error && error.message === 'Too many letters placed in one turn') {
+  if (error instanceof Error && invalidMoves.has(error.message)) {
     return c.json<ErrorResponse>({ type: 'error', message: error.message }, 400);
   }
   console.error('Move failed:', error);
@@ -175,14 +184,18 @@ api.post('/game/letters', async (c) => {
     );
   }
   const { userId } = await viewer();
-  await saveState(
-    postId,
-    difficulty,
-    userId,
-    parsed.letters,
-    parsed.rack,
-    puzzle
-  );
+  try {
+    await saveState(
+      postId,
+      difficulty,
+      userId,
+      parsed.letters,
+      parsed.rack,
+      puzzle
+    );
+  } catch (error) {
+    return mutationFailed(c, error);
+  }
   return c.json<SaveLettersResponse>({ type: 'saved' });
 });
 
