@@ -15,22 +15,12 @@ This is Reddword, a competitive Reddit crossword game built with Devvit.
 
 Make use of:
 - Vercel's AI SDK
-- Prisma for the ORM
 
 
 ## Forms
 
 - Only use one component per row for form components (1 column).
 - The alert (for errors) should be at the top of the form.
-
-
-## Data model
-
-Don't use @default in the Prisma schema file except for created date/time
-fields. Defaults should be implemented in the code.
-
-Use model classes to abstract data calls, never call Prisma functions directly
-from service-level code.
 
 
 ## Tree structure
@@ -74,6 +64,12 @@ Code and comments should be max 80 chars across.
 
 The optional/nullish types aren't used because Claude via OpenRouter has had an
 issue with them.
+
+
+## Persistence
+
+In Devvit, the server runtime is stateless, so it tracks persistent state using
+a built-in, Reddit-hosted Redis key-value store
 
 
 ## Terminology and game-play basics
