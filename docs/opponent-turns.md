@@ -41,8 +41,14 @@ turn is judged.
 3. The AI takes its turn on the updated board.
 4. The final board and both summaries return in `EndTurnResponse`.
 
-Restart clears the shared board and the AI attempt along with the player's
-attempt. Leaderboard times are untouched.
+Turns, submits, and restarts hold one lock per post and difficulty, so two
+requests cannot read and rewrite the same shared board. A contested request
+is answered with 409. A turn may place at most `RACK_SIZE` letters; the
+rack's letters are not otherwise verified against the grid.
+
+Restart clears the shared board, the AI attempt, and every player's attempt
+so no stale rack or score survives against the fresh board. Leaderboard
+times are untouched.
 
 ## AI heuristics
 
