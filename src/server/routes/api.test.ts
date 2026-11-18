@@ -617,6 +617,52 @@ describe('game API', () => {
     expect(after).toMatchObject({ completion: null });
   });
 
+  it('does not publish the solution to the shared board on submit', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+
+    await getGame();
+    await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    const committed = JSON.parse(board.get('letters') ?? '[]') as string[];
+    expect(committed[white.row]?.[white.col]).toBe('.');
+
+    signIn('u2', 'bob');
+    const late = await getGame();
+    expect(late.letters[white.row]?.[white.col]).toBe('.');
+    expect(late.completion).toBeNull();
+  });
+
+  it('keeps other players scores when someone solves', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+
+    const game = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    const placed = setChar(game.letters, white, answerAt(white));
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: placed,
+      rack: game.rack,
+    });
+    expect((await getGame()).score).toBe(1);
+
+    signIn('u2', 'bob');
+    await getGame();
+    await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+
+    signIn('u1', 'alice');
+    expect((await getGame()).score).toBe(1);
+  });
+
   it('times solves and ranks the leaderboard', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));

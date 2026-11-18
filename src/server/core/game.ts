@@ -693,24 +693,13 @@ export const submitAttempt = async (params: {
     elapsedMs = Math.max(1, Date.now() - startedAt);
     const scores = scoresKey(postId, difficulty);
     const previous = await redis.zScore(scores, userId);
-    const board = await loadBoard(postId, difficulty, puzzle, letters);
-    const owners: Record<string, string> = { ...board.owners };
-    const completers: Record<string, string> = { ...board.completers };
-    for (const cell of puzzle.cells) {
-      if (!cell.block) owners[cellKey(cell)] = userId;
-    }
-    for (const entry of puzzle.entries) completers[entry.key] = userId;
-    const solved: Board = {
-      letters: [...letters],
-      owners,
-      completers,
-      inventory: board.inventory,
-    };
-    await saveBoard(postId, difficulty, solved);
+    // Never publish the client's grid to the shared board: it would hand the
+    // answer to later players and reassign everyone's ownership.
+    const board = await loadBoard(postId, difficulty, puzzle, emptyGrid(puzzle));
     await redis.hSet(key, {
       letters: JSON.stringify(letters),
       score: String(
-        scoreFor(puzzle, solved, missesNumber(stored.misses), userId)
+        scoreFor(puzzle, board, missesNumber(stored.misses), userId)
       ),
       elapsedMs: String(elapsedMs),
       completedAt: String(Date.now()),
