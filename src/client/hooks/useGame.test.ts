@@ -40,6 +40,7 @@ const json = (body: unknown): Response =>
 type GameView = {
   status: 'loading' | 'ready' | 'error';
   letters: string[];
+  placements: Record<string, string>;
   score: number;
   placeTile: (tileId: string, pos: CellPos) => void;
   moveTile: (tileId: string, pos: CellPos) => void;
@@ -167,6 +168,29 @@ describe('useGame', () => {
     });
     expect(game?.score).toBe(2);
     expect(turns[1]?.letters).toEqual(['CA.', '...', '...']);
+  });
+
+  it('locks letters that were judged at the end of a turn', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    expect(game?.placements['0:0']).toBe('tile-0');
+
+    await act(async () => {
+      await game?.endTurn();
+    });
+    expect(game?.placements).toEqual({});
+    expect(game?.letters[0]?.[0]).toBe('C');
+
+    const before = game;
+    if (!before) throw new Error('game not ready');
+    const rackSize = before.rack.length;
+    act(() => before.returnTile('tile-0'));
+    expect(game?.rack).toHaveLength(rackSize);
+    expect(game?.letters[0]?.[0]).toBe('C');
   });
 
   it('returns a tile placed this turn back to the rack', async () => {

@@ -136,19 +136,6 @@ const isFilled = (
 const rackSnapshot = (rack: readonly RackTile[]): string =>
   rack.map((tile) => `${tile.id}:${tile.letter}`).join(',');
 
-/** Drops drag ids for cells that a turn judgment has cleared. */
-const prunePlacements = (
-  placements: Readonly<Record<string, string>>,
-  letters: readonly string[]
-): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(placements).filter(([key]) => {
-      const [row, col] = key.split(':').map(Number);
-      const char = letters[row ?? -1]?.[col ?? -1] ?? EMPTY;
-      return char !== EMPTY && char !== BLOCK;
-    })
-  );
-
 const stateFromGame = (data: GameResponse): State => ({
   status: 'ready',
   error: null,
@@ -433,7 +420,8 @@ export const useGame = () => {
           ...prev,
           letters: data.letters,
           rack: data.rack,
-          placements: prunePlacements(prev.placements, data.letters),
+          // Every surviving letter is now committed, so no tile is movable.
+          placements: {},
           turn: data.turn,
           score: data.score,
           lastTurn: { delta: data.delta, returned: data.returned },
