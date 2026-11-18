@@ -828,6 +828,28 @@ describe('game API', () => {
     expect(after).toMatchObject({ completion: null });
   });
 
+  it('gives the AI its final turn when the board is completed', async () => {
+    await getGame();
+    const almost = [...puzzle.solution];
+    almost[0] = '#.AD#';
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('letters', JSON.stringify(almost));
+    issueRack('u1', makeTiles(['B'], 'final'));
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: puzzle.solution,
+      rack: [],
+    });
+    expect(ended.type).toBe('turn');
+    expect(ended.letters).toEqual(puzzle.solution);
+    expect(ended.opponent.turn).toBe(2);
+
+    const ai = mock.hashes.get(AI_KEY);
+    if (!ai) throw new Error('AI attempt missing');
+    expect(Number(ai.get('turn'))).toBe(2);
+  });
+
   it('does not publish the solution to the shared board on submit', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));

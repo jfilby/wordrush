@@ -67,6 +67,8 @@ describe('useGame', () => {
   let root: Root;
   let turns: { letters: string[]; rack: RackTile[] }[];
   let loads: string[];
+  let submits: string[][];
+  let loaded: GameResponse;
   let turnGate: Promise<void> | null;
   let releaseTurn: (() => void) | null;
 
@@ -77,10 +79,11 @@ describe('useGame', () => {
     root = createRoot(container);
     turns = [];
     loads = [];
+    submits = [];
     turnGate = null;
     releaseTurn = null;
 
-    const loaded: GameResponse = {
+    loaded = {
       type: 'game',
       difficulty: 'easy',
       puzzle: toPuzzleView(crossword),
@@ -110,6 +113,16 @@ describe('useGame', () => {
           return json(loaded);
         }
         if (url.endsWith('/api/game/letters')) return json({ type: 'saved' });
+        if (url.endsWith('/api/game/submit')) {
+          const body = JSON.parse(String(init?.body)) as { letters: string[] };
+          submits.push(body.letters);
+          return json({
+            type: 'solved',
+            elapsedMs: 1000,
+            rank: 1,
+            leaderboard: [],
+          });
+        }
         if (url.endsWith('/api/game/turn')) {
           if (turnGate) await turnGate;
           const body = JSON.parse(String(init?.body)) as {
@@ -176,6 +189,30 @@ describe('useGame', () => {
     });
     expect(game?.score).toBe(2);
     expect(turns[1]?.letters).toEqual(['CA.', '...', '...']);
+  });
+
+  it('submits only after the last turn is judged', async () => {
+    loaded.rack = Array.from({ length: 9 }, (_, index) => ({
+      id: `tile-${index}`,
+      letter: 'A',
+    }));
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    for (let row = 0; row < 3; row += 1) {
+      for (let col = 0; col < 3; col += 1) {
+        act(() => game?.placeTile(`tile-${row * 3 + col}`, { row, col }));
+      }
+    }
+    expect(game?.letters).toEqual(['AAA', 'AAA', 'AAA']);
+    expect(submits).toHaveLength(0);
+
+    await act(async () => {
+      await game?.endTurn();
+    });
+    expect(submits).toEqual([['AAA', 'AAA', 'AAA']]);
   });
 
   it('locks letters that were judged at the end of a turn', async () => {

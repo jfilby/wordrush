@@ -747,54 +747,53 @@ const judgeTurn = async (params: {
     pending: '{}',
   });
 
-  let opponent = await getOpponent(postId, difficulty);
-  if (!isSolved(puzzle, board.letters)) {
-    const ai = await loadAiState(postId, difficulty, board);
-    board = ai.board;
-    const move = takeAiTurn({
-      crossword: puzzle,
-      letters: board.letters,
-      rack: ai.rack,
-    });
-    const { placements: aiPlacements, rack: aiHeld } = resolvePlacements(
-      board.letters,
-      move.letters,
-      ai.rack,
-      move.rack
-    );
-    const judgedAi = judgeMove({
-      puzzle,
-      board,
-      letters: move.letters,
-      rack: aiHeld,
-      placements: aiPlacements,
-      playerId: AI_ID,
-      misses: missesNumber(ai.stored.misses),
-      storedScore: scoreNumber(ai.stored.score),
-    });
-    board = judgedAi.board;
-    const aiTurn = (positiveNumber(ai.stored.turn) ?? 1) + 1;
-    await redis.hSet(attemptKey(postId, difficulty, AI_ID), {
-      letters: JSON.stringify(board.letters),
-      rack: JSON.stringify(judgedAi.rack),
-      turn: String(aiTurn),
-      misses: String(judgedAi.misses),
-      score: String(judgedAi.score),
-      lastPlaced: String(move.placed),
-      lastCompleted: String(judgedAi.completed.length),
-      lastDelta: String(judgedAi.delta),
-    });
-    opponent = {
-      username: AI_NAME,
-      score: judgedAi.score,
-      turn: aiTurn,
-      lastMove: {
-        placed: move.placed,
-        completed: judgedAi.completed.length,
-        delta: judgedAi.delta,
-      },
-    };
-  }
+  // The AI responds on every turn, including the one that completes the
+  // board, so both sides have taken their final turn before a solve.
+  const ai = await loadAiState(postId, difficulty, board);
+  board = ai.board;
+  const move = takeAiTurn({
+    crossword: puzzle,
+    letters: board.letters,
+    rack: ai.rack,
+  });
+  const { placements: aiPlacements, rack: aiHeld } = resolvePlacements(
+    board.letters,
+    move.letters,
+    ai.rack,
+    move.rack
+  );
+  const judgedAi = judgeMove({
+    puzzle,
+    board,
+    letters: move.letters,
+    rack: aiHeld,
+    placements: aiPlacements,
+    playerId: AI_ID,
+    misses: missesNumber(ai.stored.misses),
+    storedScore: scoreNumber(ai.stored.score),
+  });
+  board = judgedAi.board;
+  const aiTurn = (positiveNumber(ai.stored.turn) ?? 1) + 1;
+  await redis.hSet(attemptKey(postId, difficulty, AI_ID), {
+    letters: JSON.stringify(board.letters),
+    rack: JSON.stringify(judgedAi.rack),
+    turn: String(aiTurn),
+    misses: String(judgedAi.misses),
+    score: String(judgedAi.score),
+    lastPlaced: String(move.placed),
+    lastCompleted: String(judgedAi.completed.length),
+    lastDelta: String(judgedAi.delta),
+  });
+  const opponent: OpponentView = {
+    username: AI_NAME,
+    score: judgedAi.score,
+    turn: aiTurn,
+    lastMove: {
+      placed: move.placed,
+      completed: judgedAi.completed.length,
+      delta: judgedAi.delta,
+    },
+  };
   await saveBoard(postId, difficulty, board);
 
   return {

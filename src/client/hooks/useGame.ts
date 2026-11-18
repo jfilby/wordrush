@@ -569,14 +569,18 @@ export const useGame = () => {
     }
   }, [state.puzzle, state.completion, state.submitting, state.restarting]);
 
+  // Tiles placed this turn have not been judged yet. A full grid made of
+  // pending placements must wait for the turn result before it is submitted.
+  const hasPending = Object.keys(state.placements).length > 0;
   const filledSnapshot =
     state.status === 'ready' &&
     !state.completion &&
+    !hasPending &&
     isFilled(state.puzzle, state.letters)
       ? state.letters.join('/')
       : null;
 
-  // A full grid checks itself once; editing it allows another check.
+  // A judged full grid checks itself once; editing it allows another check.
   useEffect(() => {
     if (filledSnapshot === null) {
       submittedRef.current = '';

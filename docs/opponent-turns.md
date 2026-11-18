@@ -46,8 +46,11 @@ and cleared when a turn is judged.
 1. The client sends its working grid and rack to `POST /api/game/turn`.
 2. `endTurn` attributes changed cells to the human, reclaims wrong letters,
    and credits any newly finished words.
-3. The AI takes its turn on the updated board.
+3. The AI takes its turn on the updated board, even when that move completes
+   it, so both sides have taken their final turn.
 4. The final board and both summaries return in `EndTurnResponse`.
+5. The client submits only after that judged response. Filling the grid by
+   placing a tile never submits on its own; pending tiles are unjudged.
 
 Turns, saves, submits, and restarts hold one lock per post and difficulty, so
 two requests cannot read and rewrite the same shared board or attempt. A
