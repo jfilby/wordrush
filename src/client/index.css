@@ -17,6 +17,9 @@
   --shadow-brand: 0 6px 16px -6px rgb(217 57 0 / 0.55);
 
   --animate-rise: rise 0.35s ease-out both;
+  --animate-judge-cell: judge-cell 0.9s ease-in-out infinite;
+  --animate-judge-word: judge-word 0.7s ease-in-out infinite;
+  --animate-judge-score: judge-score 0.25s ease-out both;
 
   @keyframes rise {
     from {
@@ -26,6 +29,42 @@
     to {
       opacity: 1;
       transform: translateY(0);
+    }
+  }
+
+  @keyframes judge-cell {
+    0%,
+    100% {
+      opacity: 0.55;
+      stroke-width: 2;
+      filter: drop-shadow(0 0 2px rgb(16 185 129 / 0.6));
+    }
+    50% {
+      opacity: 1;
+      stroke-width: 4;
+      filter: drop-shadow(0 0 8px rgb(16 185 129 / 0.9));
+    }
+  }
+
+  @keyframes judge-word {
+    0%,
+    100% {
+      opacity: 0.45;
+      stroke-width: 2;
+    }
+    50% {
+      opacity: 1;
+      stroke-width: 5;
+      filter: drop-shadow(0 0 6px rgb(16 185 129 / 0.8));
+    }
+  }
+
+  @keyframes judge-score {
+    from {
+      transform: scale(1.18);
+    }
+    to {
+      transform: scale(1);
     }
   }
 }

@@ -1,6 +1,9 @@
 import { redis } from '@devvit/web/server';
 import {
   isRack,
+  type JudgedWord,
+  type Judgement,
+  type JudgedWrongLetter,
   type LeaderboardRow,
   type OpponentView,
   type RackTile,
@@ -48,6 +51,8 @@ export type TurnResult = {
   delta: number;
   returned: number;
   opponent: OpponentView;
+  judgement: Judgement;
+  opponentJudgement: Judgement;
 };
 
 /** One board shared by both players, with per-cell and per-word ownership. */
@@ -596,6 +601,49 @@ const refillRack = (
   };
 };
 
+/** Empty cells filled with a surviving letter this move. */
+const correctPlaced = (
+  before: LetterGrid,
+  after: LetterGrid
+): CellPos[] => {
+  const cells: CellPos[] = [];
+  for (let row = 0; row < after.length; row += 1) {
+    for (let col = 0; col < (after[row]?.length ?? 0); col += 1) {
+      if ((before[row]?.[col] ?? EMPTY) !== EMPTY) continue;
+      if ((after[row]?.[col] ?? EMPTY) === EMPTY) continue;
+      cells.push({ row, col });
+    }
+  }
+  return cells;
+};
+
+/** Pairs reclaimed cells with the tiles that went back to the rack. */
+const wrongLetters = (
+  positions: readonly CellPos[],
+  returned: readonly RackTile[],
+  letters: LetterGrid
+): JudgedWrongLetter[] =>
+  positions.map((pos, index) => {
+    const tile = returned[index];
+    return {
+      pos,
+      id: tile?.id ?? `returned-${pos.row}-${pos.col}`,
+      letter: tile?.letter ?? letters[pos.row]?.[pos.col] ?? EMPTY,
+    };
+  });
+
+/** Completed entries with the cells and points needed for a glow. */
+const wordCredits = (
+  puzzle: Crossword,
+  keys: readonly string[]
+): JudgedWord[] =>
+  keys.flatMap((key) => {
+    const entry = puzzle.entries.find((item) => item.key === key);
+    return entry
+      ? [{ key, cells: entry.cells, points: entry.length }]
+      : [];
+  });
+
 /** Judges one move and returns the board and player totals after it. */
 const judgeMove = (params: {
   puzzle: Crossword;
@@ -614,6 +662,7 @@ const judgeMove = (params: {
   delta: number;
   returned: number;
   completed: string[];
+  judgement: Judgement;
 } => {
   const { puzzle, board, letters, rack, placements, playerId, misses, storedScore } =
     params;
@@ -637,6 +686,11 @@ const judgeMove = (params: {
   };
   const nextMisses = misses + judged.returned.length;
   const score = scoreFor(puzzle, nextBoard, nextMisses, playerId);
+  const judgement: Judgement = {
+    correct: correctPlaced(board.letters, judged.letters),
+    wrong: wrongLetters(judged.cleared, judged.returned, letters),
+    words: wordCredits(puzzle, completion.completed),
+  };
   return {
     board: nextBoard,
     rack: refill.rack,
@@ -645,6 +699,7 @@ const judgeMove = (params: {
     delta: score - storedScore,
     returned: judged.returned.length,
     completed: completion.completed,
+    judgement,
   };
 };
 
@@ -804,6 +859,8 @@ const judgeTurn = async (params: {
     delta: human.delta,
     returned: human.returned,
     opponent,
+    judgement: human.judgement,
+    opponentJudgement: judgedAi.judgement,
   };
 };
 

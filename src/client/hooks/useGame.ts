@@ -22,6 +22,7 @@ import {
   cellKey,
   orderedEntries,
 } from '../../shared/crossword';
+import { useJudging, type JudgingInput } from './useJudging';
 
 export type Cursor = CellPos & { direction: Direction };
 
@@ -164,13 +165,19 @@ export const useGame = () => {
   const submittedRef = useRef<string>('');
   const lettersRef = useRef(state.letters);
   const rackRef = useRef(state.rack);
+  const scoreRef = useRef(state.score);
+  const opponentScoreRef = useRef(state.opponent.score);
   const epochRef = useRef(0);
   const [now, setNow] = useState(() => Date.now());
+  const [judgingInput, setJudgingInput] = useState<JudgingInput | null>(null);
+  const judging = useJudging(judgingInput);
 
   useEffect(() => {
     lettersRef.current = state.letters;
     rackRef.current = state.rack;
-  }, [state.letters, state.rack]);
+    scoreRef.current = state.score;
+    opponentScoreRef.current = state.opponent.score;
+  }, [state.letters, state.rack, state.score, state.opponent.score]);
 
   const index = useMemo(() => indexPuzzle(state.puzzle), [state.puzzle]);
 
@@ -194,6 +201,7 @@ export const useGame = () => {
         )}`;
         submittedRef.current = '';
         setNow(Date.now());
+        setJudgingInput(null);
         setState(stateFromGame(data));
       } catch (error) {
         if (cancelled) return;
@@ -430,6 +438,15 @@ export const useGame = () => {
       const data: EndTurnResponse | ErrorResponse = await response.json();
       if (epoch !== epochRef.current) return;
       if (data.type === 'turn') {
+        setJudgingInput({
+          response: data,
+          before: {
+            letters: lettersRef.current,
+            rack: rackRef.current,
+            score: scoreRef.current,
+            opponentScore: opponentScoreRef.current,
+          },
+        });
         savedRef.current = `${data.letters.join('/')}|${rackSnapshot(
           data.rack
         )}`;
@@ -493,6 +510,7 @@ export const useGame = () => {
       }
       savedRef.current = `${data.letters.join('/')}|${rackSnapshot(data.rack)}`;
       setNow(Date.now());
+      setJudgingInput(null);
       setState(stateFromGame(data));
     } catch (error) {
       if (epoch !== epochRef.current) return;
@@ -609,6 +627,7 @@ export const useGame = () => {
     ...state,
     currentEntry,
     elapsedMs,
+    judging,
     canEndTurn:
       state.status === 'ready' &&
       !state.completion &&

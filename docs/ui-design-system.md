@@ -14,6 +14,8 @@ Defined in `src/client/index.css` under Tailwind 4 `@theme`:
 - `shadow-card` / `shadow-brand` — quiet elevation for surfaces and a
   colored lift for primary actions.
 - `animate-rise` — short entrance animation for page content and alerts.
+- `animate-judge-cell` / `animate-judge-word` — pulsing green judging glows.
+- `animate-judge-score` — small pop when a score changes during judging.
 - Global `:focus-visible` outline and transparent tap highlight.
 
 Dark mode remains OS-driven via Tailwind's `dark:` variants.

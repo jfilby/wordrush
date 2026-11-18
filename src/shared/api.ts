@@ -29,6 +29,34 @@ export type OpponentView = {
   } | null;
 };
 
+/** A wrong letter pulled off the board during judging. */
+export type JudgedWrongLetter = {
+  readonly pos: CellPos;
+  readonly id: string;
+  readonly letter: string;
+};
+
+/** A word credited to a player during judging. */
+export type JudgedWord = {
+  readonly key: string;
+  readonly cells: readonly CellPos[];
+  readonly points: number;
+};
+
+/** Per-cell feedback from one judged move, used to animate the result. */
+export type Judgement = {
+  readonly correct: readonly CellPos[];
+  readonly wrong: readonly JudgedWrongLetter[];
+  readonly words: readonly JudgedWord[];
+};
+
+/** Empty feedback, shared by the hook and the tests. */
+export const emptyJudgement: Judgement = {
+  correct: [],
+  wrong: [],
+  words: [],
+};
+
 /** A draggable letter in the player's rack. */
 export type RackTile = {
   readonly id: string;
@@ -99,6 +127,10 @@ export type EndTurnResponse = {
   /** How many wrong letters went back to the rack. */
   returned: number;
   opponent: OpponentView;
+  /** Per-cell feedback for the human move, before the AI moved. */
+  judgement: Judgement;
+  /** Per-cell feedback for the AI move on the updated board. */
+  opponentJudgement: Judgement;
 };
 
 export type SubmitRequest = {

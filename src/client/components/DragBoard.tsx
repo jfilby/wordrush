@@ -4,6 +4,7 @@ import type { RackTile } from '../../shared/api';
 import type { CellPos, PuzzleView } from '../../shared/crossword';
 import { BLOCK, EMPTY, cellKey } from '../../shared/crossword';
 import type { Cursor } from '../hooks/useGame';
+import type { FlyingLetter } from '../hooks/useJudging';
 
 type BoardTile = {
   id: string;
@@ -22,6 +23,12 @@ type Props = {
   placements: Readonly<Record<string, string>>;
   cursor: Cursor | null;
   activeCells: ReadonlySet<string>;
+  /** Cell keys glowing green after this turn's judging. */
+  correctCells: ReadonlySet<string>;
+  /** Cell keys of the one word currently glowing, if any. */
+  wordCells: ReadonlySet<string> | null;
+  /** Wrong letters moving to the rack or off the board. */
+  flying: readonly FlyingLetter[];
   disabled: boolean;
   onSelectCell: (pos: CellPos) => void;
   onPlaceTile: (tileId: string, pos: CellPos) => void;
@@ -38,6 +45,20 @@ const RACK_GAP = 10;
 
 const cellX = (col: number): number => BOARD_X + col * (CELL + GAP);
 const cellY = (row: number): number => BOARD_Y + row * (CELL + GAP);
+
+/** Bounding box of a whole entry, with a little room for the glow. */
+const wordRect = (cells: readonly CellPos[]) => {
+  const rows = cells.map((cell) => cell.row);
+  const cols = cells.map((cell) => cell.col);
+  const top = Math.min(...rows);
+  const left = Math.min(...cols);
+  return {
+    x: cellX(left) - 5,
+    y: cellY(top) - 5,
+    width: (Math.max(...cols) - left + 1) * (CELL + GAP) - GAP + 10,
+    height: (Math.max(...rows) - top + 1) * (CELL + GAP) - GAP + 10,
+  };
+};
 
 /** Maps a pointer position to a grid square using the SVG viewBox. */
 const cellAt = (
@@ -106,6 +127,9 @@ export const DragBoard = ({
   placements,
   cursor,
   activeCells,
+  correctCells,
+  wordCells,
+  flying,
   disabled,
   onSelectCell,
   onPlaceTile,
@@ -131,6 +155,11 @@ export const DragBoard = ({
   const dragCells = useRef<{ tileId: string; cells: Set<string> } | null>(null);
 
   const draggable = useMemo<Draggable<BoardState>>(() => {
+    const wordCellsList = wordCells
+      ? puzzle.cells.filter((cell) => wordCells.has(cellKey(cell)))
+      : [];
+    const wordBounds =
+      wordCellsList.length > 0 ? wordRect(wordCellsList) : null;
     const Board: Draggable<BoardState> = ({ state: view, d, draggedId }) => {
       const rackTiles = view.tiles.filter((tile) => tile.row < 0);
       const rackWidth =
@@ -193,6 +222,18 @@ export const DragBoard = ({
                         opacity={selected ? 1 : 0}
                         pointerEvents="none"
                       />
+                      {correctCells.has(key) && (
+                        <rect
+                          x={x}
+                          y={y}
+                          width={CELL}
+                          height={CELL}
+                          rx={10}
+                          className="animate-judge-cell fill-none stroke-emerald-500 dark:stroke-emerald-400"
+                          strokeWidth={3}
+                          pointerEvents="none"
+                        />
+                      )}
                     </g>
                   )}
                   {cell.number !== null && (
@@ -209,6 +250,18 @@ export const DragBoard = ({
                 </g>
               );
             })}
+            {wordBounds && (
+              <rect
+                x={wordBounds.x}
+                y={wordBounds.y}
+                width={wordBounds.width}
+                height={wordBounds.height}
+                rx={12}
+                className="animate-judge-word fill-none stroke-emerald-500 dark:stroke-emerald-400"
+                strokeWidth={3}
+                pointerEvents="none"
+              />
+            )}
           </g>
 
           {view.tiles
@@ -376,7 +429,17 @@ export const DragBoard = ({
       );
     };
     return Board;
-  }, [puzzle, cursor, activeCells, disabled, onSelectCell, baseWidth, rackY]);
+  }, [
+    puzzle,
+    cursor,
+    activeCells,
+    correctCells,
+    wordCells,
+    disabled,
+    onSelectCell,
+    baseWidth,
+    rackY,
+  ]);
 
   return (
     <div className="mx-auto w-full max-w-[420px]">
@@ -430,6 +493,60 @@ export const DragBoard = ({
             }
           }}
         />
+        {flying.length > 0 && (
+          <g pointerEvents="none">
+            {flying.map((tile) => {
+              const x = cellX(tile.from.col);
+              const y = cellY(tile.from.row);
+              const width =
+                flying.length * RACK_TILE +
+                (flying.length - 1) * RACK_GAP;
+              const start = (baseWidth - width) / 2;
+              const toX = tile.toRack
+                ? start + tile.order * (RACK_TILE + RACK_GAP)
+                : baseWidth - CELL - x;
+              const toY = tile.toRack ? rackY : y;
+              const size = tile.toRack ? RACK_TILE : CELL;
+              return (
+                <g id={`flying-${tile.id}`} key={tile.id}>
+                  <rect
+                    width={size}
+                    height={size}
+                    rx={12}
+                    className="fill-brand-tint stroke-brand dark:fill-brand-tint-dark"
+                    strokeWidth={2}
+                  />
+                  <text
+                    x={size / 2}
+                    y={size / 2}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={size / 2}
+                    fontWeight={700}
+                    className="pointer-events-none fill-neutral-900 dark:fill-neutral-50"
+                  >
+                    {tile.letter}
+                  </text>
+                  <animateTransform
+                    attributeName="transform"
+                    type="translate"
+                    from={`${x} ${y}`}
+                    to={`${toX} ${toY}`}
+                    dur="0.7s"
+                    fill="freeze"
+                  />
+                  <animate
+                    attributeName="opacity"
+                    from="1"
+                    to="0"
+                    dur="0.7s"
+                    fill="freeze"
+                  />
+                </g>
+              );
+            })}
+          </g>
+        )}
       </svg>
     </div>
   );

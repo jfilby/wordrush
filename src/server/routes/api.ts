@@ -236,6 +236,8 @@ api.post('/game/turn', async (c) => {
       delta: result.delta,
       returned: result.returned,
       opponent: result.opponent,
+      judgement: result.judgement,
+      opponentJudgement: result.opponentJudgement,
     });
   } catch (error) {
     return mutationFailed(c, error);

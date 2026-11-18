@@ -11,6 +11,7 @@ import { Alert, Button, Card, Eyebrow, SectionTitle } from './components/ui';
 const puzzle = buildCrossword(testPuzzleSpec);
 
 const noop = () => {};
+const noCells = new Set<string>();
 
 describe('ui smoke', () => {
   it('renders every component', () => {
@@ -38,6 +39,9 @@ describe('ui smoke', () => {
         placements: {},
         cursor: null,
         activeCells: new Set<string>(),
+        correctCells: noCells,
+        wordCells: null,
+        flying: [],
         disabled: false,
         onSelectCell: noop,
         onPlaceTile: noop,
@@ -51,6 +55,9 @@ describe('ui smoke', () => {
         placements: {},
         cursor: null,
         activeCells: new Set<string>(),
+        correctCells: noCells,
+        wordCells: null,
+        flying: [],
         disabled: false,
         onSelectCell: noop,
         onPlaceTile: noop,

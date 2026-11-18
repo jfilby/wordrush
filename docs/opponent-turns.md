@@ -48,7 +48,8 @@ and cleared when a turn is judged.
    and credits any newly finished words.
 3. The AI takes its turn on the updated board, even when that move completes
    it, so both sides have taken their final turn.
-4. The final board and both summaries return in `EndTurnResponse`.
+4. The final board, both summaries, and per-cell judgement detail return in
+   `EndTurnResponse`; see `docs/judging-animation.md`.
 5. The client submits only after that judged response. Filling the grid by
    placing a tile never submits on its own; pending tiles are unjudged.
 

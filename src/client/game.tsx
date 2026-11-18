@@ -13,6 +13,8 @@ import { Alert, Button, Card } from './components/ui';
 import { useGame } from './hooks/useGame';
 import { formatTime } from './lib/format';
 
+const noCells = new Set<string>();
+
 export const App = () => {
   const game = useGame();
 
@@ -58,6 +60,11 @@ export const App = () => {
   }
 
   const puzzle = game.puzzle;
+  const judging = game.judging;
+  const letters = judging?.letters ?? game.letters;
+  const rack = judging?.rack ?? game.rack;
+  const score = judging?.score ?? game.score;
+  const opponentScore = judging?.opponentScore ?? game.opponent.score;
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
@@ -89,16 +96,22 @@ export const App = () => {
               {formatTime(game.elapsedMs)}
             </span>
             <span
+              key={`score-${score}`}
               aria-label="Score"
-              className="rounded-md border border-neutral-200 px-2 py-1 font-mono text-xs font-semibold tabular-nums dark:border-neutral-800"
+              className={`inline-block rounded-md border border-neutral-200 px-2 py-1 font-mono text-xs font-semibold tabular-nums dark:border-neutral-800${
+                judging ? ' animate-judge-score' : ''
+              }`}
             >
-              {game.score} pts
+              {score} pts
             </span>
             <span
+              key={`opponent-score-${opponentScore}`}
               aria-label="Opponent score"
-              className="rounded-md border border-brand/30 bg-brand-tint px-2 py-1 font-mono text-xs font-semibold tabular-nums text-brand dark:bg-brand-tint-dark dark:text-orange-300"
+              className={`inline-block rounded-md border border-brand/30 bg-brand-tint px-2 py-1 font-mono text-xs font-semibold tabular-nums text-brand dark:bg-brand-tint-dark dark:text-orange-300${
+                judging ? ' animate-judge-score' : ''
+              }`}
             >
-              AI {game.opponent.score} pts
+              AI {opponentScore} pts
             </span>
             <span
               aria-label="Turn"
@@ -109,7 +122,7 @@ export const App = () => {
           </div>
         </header>
 
-        {game.completion && (
+        {!judging && game.completion && (
           <Alert tone="success">
             Solved in {formatTime(game.completion.elapsedMs)}
             {game.completion.rank !== null &&
@@ -129,12 +142,16 @@ export const App = () => {
             <Card className="p-2 sm:p-3">
               <DragBoard
                 puzzle={puzzle}
-                letters={game.letters}
-                rack={game.rack}
+                letters={letters}
+                rack={rack}
                 placements={game.placements}
                 cursor={game.cursor}
                 activeCells={activeCells}
+                correctCells={judging?.correct ?? noCells}
+                wordCells={judging?.word ?? null}
+                flying={judging?.flying ?? []}
                 disabled={
+                  judging !== null ||
                   game.completion !== null ||
                   game.endingTurn ||
                   game.submitting ||
@@ -167,7 +184,7 @@ export const App = () => {
                   {game.restarting ? 'Restarting…' : 'Restart'}
                 </Button>
               </div>
-              {!game.completion && game.lastTurn !== null && (
+              {!judging && !game.completion && game.lastTurn !== null && (
                 <p
                   role="status"
                   className="text-xs font-semibold text-neutral-700 dark:text-neutral-300"
@@ -180,7 +197,7 @@ export const App = () => {
                     } sent back`}
                 </p>
               )}
-              {game.opponent.lastMove && (
+              {!judging && game.opponent.lastMove && (
                 <p
                   role="status"
                   className="text-xs font-semibold text-neutral-700 dark:text-neutral-300"

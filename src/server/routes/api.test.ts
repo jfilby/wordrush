@@ -288,6 +288,50 @@ describe('game API', () => {
     expect(judged.rack.map((tile) => tile.id)).toContain(wrongTile.id);
   });
 
+  it('reports judged cells and words for both sides', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.filter((cell) => !cell.block);
+    const first = white[0];
+    const second = white[1];
+    if (!first || !second) throw new Error('puzzle too small');
+    const wrongTile = makeTiles(['Z'], 'judged-wrong')[0];
+    const rightTile = makeTiles([answerAt(second)], 'judged-right')[0];
+    if (!wrongTile || !rightTile) throw new Error('tiles missing');
+    issueRack('u1', [wrongTile, rightTile]);
+
+    const judged = await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(
+        setChar(game.letters, first, 'Z'),
+        second,
+        answerAt(second)
+      ),
+      rack: [],
+    });
+
+    expect(judged.judgement.wrong).toEqual([
+      {
+        pos: { row: first.row, col: first.col },
+        id: wrongTile.id,
+        letter: 'Z',
+      },
+    ]);
+    expect(judged.judgement.correct).toEqual([
+      { row: second.row, col: second.col },
+    ]);
+    const wordPoints = judged.judgement.words.reduce(
+      (sum, word) => sum + word.points,
+      0
+    );
+    expect(judged.delta).toBe(
+      judged.judgement.correct.length - judged.judgement.wrong.length +
+        wordPoints
+    );
+    expect(judged.opponentJudgement.wrong).toEqual([]);
+    expect(judged.opponentJudgement.correct).toHaveLength(
+      judged.opponent.lastMove?.placed ?? 0
+    );
+  });
+
   it('keeps tile identity through a saved pending placement', async () => {
     const game = await getGame();
     const white = puzzle.cells.find((cell) => !cell.block);
