@@ -9,7 +9,7 @@ leaving an easy finish for the next player.
 ## Board and ownership
 
 The committed grid lives in a shared Redis hash:
-`reddword:<postId>:<difficulty>:board`. It stores three structures:
+`wordrush:<postId>:<difficulty>:board`. It stores three structures:
 
 - `letters` — the grid every player sees.
 - `owners` — cell key to player id, for the player who placed that letter.

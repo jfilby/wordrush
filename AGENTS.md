@@ -2,7 +2,7 @@
 
 ## Project
 
-This is Reddword, a competitive Reddit crossword game built with Devvit.
+This is WordRush, a competitive Reddit crossword game built with Devvit.
 
 
 ## Design notes

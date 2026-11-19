@@ -9,7 +9,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'small-talk',
     title: 'Small Talk',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'easy',
     rows: ['#BAD#', 'MONEY', 'EAGLE', 'TREAT', '#DRY#'],
     clues: {
@@ -32,7 +32,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'pearl-dive',
     title: 'Pearl Dive',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'easy',
     rows: ['#MET#', 'PEARL', 'ARGUE', 'YIELD', '#TRY#'],
     clues: {
@@ -55,7 +55,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'eye-contact',
     title: 'Eye Contact',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'easy',
     rows: ['#EYE#', 'CLOSE', 'ABUSE', 'TOTAL', '#WHY#'],
     clues: {
@@ -78,7 +78,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'final-ten',
     title: 'Final Ten',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'easy',
     rows: ['#PUT#', 'FINAL', 'ALIKE', 'NOTED', '#TEN#'],
     clues: {
@@ -101,7 +101,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'compass-points',
     title: 'Compass Points',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'medium',
     rows: [
       'COMPASS',
@@ -142,7 +142,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'over-the-rainbow',
     title: 'Over the Rainbow',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'medium',
     rows: [
       'RAINBOW',
@@ -182,7 +182,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'city-sights',
     title: 'City Sights',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'medium',
     rows: [
       'CAP#MAP',
@@ -222,7 +222,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'college-days',
     title: 'College Days',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'hard',
     rows: [
       '#COLLEGE#',
@@ -268,7 +268,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'open-window',
     title: 'Open Window',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'hard',
     rows: [
       'BOX#SHAPE',
@@ -309,7 +309,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
   {
     id: 'deep-blue',
     title: 'Deep Blue',
-    author: 'Reddword',
+    author: 'WordRush',
     difficulty: 'hard',
     rows: [
       'SO#TENNIS',

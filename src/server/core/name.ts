@@ -17,7 +17,7 @@ const roles = [
   'Tinkerer', 'Wanderer', 'Watcher', 'Yogi',
 ] as const;
 
-const NAMES_KEY = 'reddword:names';
+const NAMES_KEY = 'wordrush:names';
 const PLAIN_ATTEMPTS = 10;
 const MAX_ATTEMPTS = 16;
 

@@ -12,7 +12,7 @@ export const Splash = () => (
       R
     </div>
     <div className="relative min-w-0 flex-1">
-      <Eyebrow className="tracking-[0.2em]">Reddword</Eyebrow>
+      <Eyebrow className="tracking-[0.2em]">WordRush</Eyebrow>
       <h1 className="truncate text-base font-black leading-tight tracking-tight text-neutral-900 dark:text-white">
         The crossword race
       </h1>

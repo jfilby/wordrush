@@ -63,16 +63,16 @@ describe('createPost', () => {
 
     const titles = mock.submissions.map((post) => post.title);
     expect(titles[0]).toMatch(
-      /^Reddword — The [A-Za-z]+ [A-Za-z]+ \(Easy\)$/
+      /^WordRush — The [A-Za-z]+ [A-Za-z]+ \(Easy\)$/
     );
     expect(titles[1]).toMatch(
-      /^Reddword — The [A-Za-z]+ [A-Za-z]+ \(Easy\)$/
+      /^WordRush — The [A-Za-z]+ [A-Za-z]+ \(Easy\)$/
     );
     expect(titles[0]).not.toBe(titles[1]);
 
     mock.submissions.forEach((post, index) => {
       expect(post.postData).toEqual({
-        name: titles[index]?.replace('Reddword — ', '').replace(' (Easy)', ''),
+        name: titles[index]?.replace('WordRush — ', '').replace(' (Easy)', ''),
         difficulty: 'easy',
       });
     });
@@ -82,7 +82,7 @@ describe('createPost', () => {
   it('stores the chosen name and difficulty on the post', async () => {
     await createPost({ name: 'My Game', difficulty: 'hard' });
 
-    expect(mock.submissions[0]?.title).toBe('Reddword — My Game (Hard)');
+    expect(mock.submissions[0]?.title).toBe('WordRush — My Game (Hard)');
     expect(mock.submissions[0]?.postData).toEqual({
       name: 'My Game',
       difficulty: 'hard',
@@ -95,7 +95,7 @@ describe('createPost', () => {
 
     expect(second.id).toBe('t3_2');
     expect(mock.submissions[1]?.title).toMatch(
-      /^Reddword — My Game [A-Z0-9]{3} \(Easy\)$/
+      /^WordRush — My Game [A-Z0-9]{3} \(Easy\)$/
     );
   });
 

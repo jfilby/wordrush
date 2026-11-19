@@ -36,7 +36,7 @@ export const createPost = async (
       : await uniqueName(deps);
 
   return await reddit.submitCustomPost({
-    title: `Reddword — ${name} (${DIFFICULTY_LABELS[difficulty]})`,
+    title: `WordRush — ${name} (${DIFFICULTY_LABELS[difficulty]})`,
     postData: { name: name, difficulty: difficulty },
     styles: { heightPixels: 96 },
   });

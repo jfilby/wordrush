@@ -96,7 +96,7 @@ describe('useGame', () => {
       completion: null,
       leaderboard: [],
       opponent: {
-        username: 'Reddword AI',
+        username: 'WordRush AI',
         score: 0,
         turn: 1,
         lastMove: null,
@@ -140,7 +140,7 @@ describe('useGame', () => {
             delta: 1,
             returned: 0,
             opponent: {
-              username: 'Reddword AI',
+              username: 'WordRush AI',
               score: turn * 2,
               turn,
               lastMove: { placed: 2, completed: 0, delta: 2 },

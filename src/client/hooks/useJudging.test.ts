@@ -29,7 +29,7 @@ const response: EndTurnResponse = {
   delta: 3,
   returned: 1,
   opponent: {
-    username: 'Reddword AI',
+    username: 'WordRush AI',
     score: 4,
     turn: 2,
     lastMove: { placed: 1, completed: 1, delta: 4 },

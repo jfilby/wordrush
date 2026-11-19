@@ -1,4 +1,4 @@
-# Reddword
+# WordRush
 
 A competitive daily crossword for Reddit, built with
 [Devvit Web](https://developers.reddit.com/docs) and React.
@@ -66,15 +66,15 @@ is stored on the post. Legacy posts with a `puzzleId` still use it when its
 tier matches the post difficulty.
 
 - Post data: `{ name, difficulty }` for new posts; older posts default to easy.
-- `reddword:names` — hash of claimed game names, so posts never collide.
+- `wordrush:names` — hash of claimed game names, so posts never collide.
 - Redis keys, namespaced per post and difficulty:
-  - `reddword:<postId>:<difficulty>:board` — shared hash with `letters`,
+  - `wordrush:<postId>:<difficulty>:board` — shared hash with `letters`,
     `owners`, `completers`, and the `inventory` both players draw from.
-  - `reddword:<postId>:<difficulty>:attempt:<userId>` — hash with `rack`,
+  - `wordrush:<postId>:<difficulty>:attempt:<userId>` — hash with `rack`,
     `pending`, `turn`, `misses`, `score`, `startedAt`, `elapsedMs`,
-    `completedAt`. The AI uses a reserved `reddword-ai` id.
-  - `reddword:<postId>:<difficulty>:scores` — sorted set of `userId` by time.
-  - `reddword:<postId>:<difficulty>:names` — hash of `userId` to username.
+    `completedAt`. The AI uses a reserved `wordrush-ai` id.
+  - `wordrush:<postId>:<difficulty>:scores` — sorted set of `userId` by time.
+  - `wordrush:<postId>:<difficulty>:names` — hash of `userId` to username.
 
 ### Adding puzzles
 

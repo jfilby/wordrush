@@ -1,6 +1,6 @@
 {
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
-  "name": "reddword",
+  "name": "playwordrush",
   "post": {
     "dir": "dist/client",
     "entrypoints": {
@@ -48,6 +48,6 @@
     "build": "vite build"
   },
   "dev": {
-    "subreddit": "reddword_dev"
+    "subreddit": "playwordrush"
   }
 }

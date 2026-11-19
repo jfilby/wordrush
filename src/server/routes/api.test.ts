@@ -126,8 +126,8 @@ import { api } from './api';
 const firstSpec = PUZZLES[0];
 if (!firstSpec) throw new Error('Seed puzzles are missing');
 const puzzle = buildCrossword(firstSpec);
-const AI_KEY = 'reddword:t3_test:easy:attempt:reddword-ai';
-const BOARD_KEY = 'reddword:t3_test:easy:board';
+const AI_KEY = 'wordrush:t3_test:easy:attempt:wordrush-ai';
+const BOARD_KEY = 'wordrush:t3_test:easy:board';
 
 const getGame = async (): Promise<GameResponse> => {
   const response = await api.request('/game');
@@ -171,7 +171,7 @@ const makeTiles = (letters: string[], prefix = 'p'): RackTile[] =>
 
 /** Overwrites the server-side rack so a test can issue exact letters. */
 const issueRack = (userId: string, rack: RackTile[]): RackTile[] => {
-  const key = `reddword:t3_test:easy:attempt:${userId}`;
+  const key = `wordrush:t3_test:easy:attempt:${userId}`;
   const hash = mock.hashes.get(key) ?? new Map<string, string>();
   hash.set('rack', JSON.stringify(rack));
   mock.hashes.set(key, hash);
@@ -254,7 +254,7 @@ describe('game API', () => {
 
   it('rejects a forged letter on an issued tile', async () => {
     await getGame();
-    const issued = mock.hashes.get('reddword:t3_test:easy:attempt:u1');
+    const issued = mock.hashes.get('wordrush:t3_test:easy:attempt:u1');
     if (!issued) throw new Error('attempt missing');
     const rack = JSON.parse(issued.get('rack') ?? '[]') as RackTile[];
     const first = rack[0];
@@ -358,7 +358,7 @@ describe('game API', () => {
 
   it('rejects concurrent turns on the shared board', async () => {
     const game = await getGame();
-    const lockKey = 'reddword:t3_test:easy:lock';
+    const lockKey = 'wordrush:t3_test:easy:lock';
     await mock.redis.hSetNX(lockKey, 'owner', 'other');
 
     const conflict = await api.request('/game/turn', {
@@ -602,7 +602,7 @@ describe('game API', () => {
     });
 
     expect(ended.opponent).toMatchObject({
-      username: 'Reddword AI',
+      username: 'WordRush AI',
       turn: 2,
     });
     const move = ended.opponent.lastMove;
@@ -771,7 +771,7 @@ describe('game API', () => {
     expect(ended.score).toBe(2);
 
     // A stale stored total must not win over the letters on the board.
-    const attempt = mock.hashes.get('reddword:t3_test:easy:attempt:u1');
+    const attempt = mock.hashes.get('wordrush:t3_test:easy:attempt:u1');
     if (!attempt) throw new Error('attempt missing');
     attempt.set('score', '0');
 

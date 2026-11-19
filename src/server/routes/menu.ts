@@ -47,7 +47,7 @@ menu.post('/post-create', async (c) =>
 menu.post('/post-compact', async (c) => {
   try {
     if (!context.postId) {
-      return c.json<UiResponse>({ showToast: 'Not a Reddword post' }, 400);
+      return c.json<UiResponse>({ showToast: 'Not a WordRush post' }, 400);
     }
     await compactPost(context.postId);
     return c.json<UiResponse>({ showToast: 'Post height compacted' });

@@ -26,7 +26,7 @@ const mock = vi.hoisted(() => {
   };
 
   const context = {
-    subredditName: 'reddword_dev',
+    subredditName: 'playwordrush',
     postId: undefined,
     postData: undefined,
     userId: undefined,
@@ -85,13 +85,13 @@ describe('create post form', () => {
       difficulty: ['hard'],
     });
 
-    expect(mock.submissions[0]?.title).toBe('Reddword — My Game (Hard)');
+    expect(mock.submissions[0]?.title).toBe('WordRush — My Game (Hard)');
     expect(mock.submissions[0]?.postData).toEqual({
       name: 'My Game',
       difficulty: 'hard',
     });
     expect(result.navigateTo).toBe(
-      'https://reddit.com/r/reddword_dev/comments/t3_new'
+      'https://reddit.com/r/playwordrush/comments/t3_new'
     );
   });
 
@@ -99,7 +99,7 @@ describe('create post form', () => {
     await submit({ name: '', difficulty: ['nonsense'] });
 
     expect(mock.submissions[0]?.title).toMatch(
-      /^Reddword — The [A-Za-z]+ [A-Za-z]+ \(Easy\)$/
+      /^WordRush — The [A-Za-z]+ [A-Za-z]+ \(Easy\)$/
     );
     expect(mock.submissions[0]?.postData).toMatchObject({
       difficulty: 'easy',

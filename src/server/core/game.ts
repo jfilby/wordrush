@@ -29,10 +29,10 @@ import {
 } from '../../shared/crossword';
 import { takeAiTurn } from './ai';
 
-const PREFIX = 'reddword';
+const PREFIX = 'wordrush';
 const LEADERBOARD_SIZE = 10;
-const AI_ID = 'reddword-ai';
-const AI_NAME = 'Reddword AI';
+const AI_ID = 'wordrush-ai';
+const AI_NAME = 'WordRush AI';
 
 export type Attempt = {
   letters: string[];

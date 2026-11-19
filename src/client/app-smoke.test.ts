@@ -24,7 +24,7 @@ vi.mock('./hooks/useGame', () => ({
     completion: null,
     leaderboard: [],
     opponent: {
-      username: 'Reddword AI',
+      username: 'WordRush AI',
       score: 0,
       turn: 1,
       lastMove: null,

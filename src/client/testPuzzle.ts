@@ -3,7 +3,7 @@ import type { PuzzleSpec } from '../shared/crossword';
 export const testPuzzleSpec: PuzzleSpec = {
   id: 'small-talk',
   title: 'Small Talk',
-  author: 'Reddword',
+  author: 'WordRush',
   difficulty: 'easy',
   rows: ['#BAD#', 'MONEY', 'EAGLE', 'TREAT', '#DRY#'],
   clues: {
