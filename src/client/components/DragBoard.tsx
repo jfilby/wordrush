@@ -217,7 +217,7 @@ export const DragBoard = ({
                         width={CELL}
                         height={CELL}
                         rx={8}
-                        className="fill-orange-300 stroke-brand dark:fill-orange-800"
+                        className="fill-brand-soft stroke-brand dark:fill-brand"
                         strokeWidth={3}
                         opacity={selected ? 1 : 0}
                         pointerEvents="none"
@@ -312,7 +312,7 @@ export const DragBoard = ({
                     dominantBaseline="central"
                     fontSize={30}
                     fontWeight={700}
-                    className="pointer-events-none fill-neutral-900 dark:fill-neutral-50"
+                    className="pointer-events-none fill-ink dark:fill-neutral-50"
                   >
                     {tile.letter}
                   </text>
@@ -392,7 +392,7 @@ export const DragBoard = ({
                     dominantBaseline="central"
                     fontSize={26}
                     fontWeight={700}
-                    className="pointer-events-none fill-neutral-900 dark:fill-neutral-50"
+                    className="pointer-events-none fill-ink dark:fill-neutral-50"
                   >
                     {tile.letter}
                   </text>
@@ -408,7 +408,7 @@ export const DragBoard = ({
             fontSize={10}
             fontWeight={700}
             letterSpacing={1.6}
-            className="fill-brand dark:fill-orange-300"
+            className="fill-ink dark:fill-brand-soft"
             opacity={rackTiles.length > 0 ? 1 : 0}
           >
             DRAG A LETTER ONTO THE BOARD
@@ -523,7 +523,7 @@ export const DragBoard = ({
                     dominantBaseline="central"
                     fontSize={size / 2}
                     fontWeight={700}
-                    className="pointer-events-none fill-neutral-900 dark:fill-neutral-50"
+                    className="pointer-events-none fill-ink dark:fill-neutral-50"
                   >
                     {tile.letter}
                   </text>

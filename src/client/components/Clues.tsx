@@ -9,8 +9,8 @@ type BarProps = {
 
 const arrowClass =
   'flex size-7 shrink-0 items-center justify-center rounded-full ' +
-  'text-lg leading-none text-brand transition-colors ' +
-  'hover:bg-brand/10 dark:text-orange-300 dark:hover:bg-brand/20';
+  'text-lg leading-none text-brand-text transition-colors ' +
+  'hover:bg-brand/10 dark:text-brand-soft dark:hover:bg-brand/20';
 
 export const ClueBar = ({ entry, onPrevious, onNext }: BarProps) => (
   <div className="flex min-h-[3.25rem] items-center gap-2 rounded-card border border-brand/20 bg-brand-tint px-2.5 py-2 shadow-card dark:border-brand/25 dark:bg-brand-tint-dark">
@@ -25,7 +25,7 @@ export const ClueBar = ({ entry, onPrevious, onNext }: BarProps) => (
     <p className="flex-1 text-sm font-medium leading-snug">
       {entry ? (
         <>
-          <span className="mr-1.5 inline-flex items-center rounded-md bg-brand px-1.5 py-0.5 text-[11px] font-bold text-white">
+          <span className="mr-1.5 inline-flex items-center rounded-md bg-brand px-1.5 py-0.5 text-[11px] font-bold text-ink">
             {entry.number}
             {entry.direction === 'across' ? 'A' : 'D'}
           </span>
@@ -82,7 +82,7 @@ const ClueGroup = ({
               <span
                 className={`w-6 shrink-0 text-right font-semibold ${
                   active
-                    ? 'text-brand'
+                    ? 'text-brand-text'
                     : 'text-neutral-500 dark:text-neutral-400'
                 }`}
               >

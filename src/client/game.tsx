@@ -68,14 +68,22 @@ export const App = () => {
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-gradient-to-b from-brand/8 to-transparent dark:from-brand/10" />
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-72
+          bg-gradient-to-b from-ink/8 to-transparent dark:from-ink/30"
+      />
       <main className="relative mx-auto flex w-full max-w-5xl animate-rise flex-col gap-5 p-4 pb-10 sm:p-6">
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200/80 pb-2.5 dark:border-neutral-800">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brand text-xs font-black text-white shadow-brand">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-ink text-xs font-black text-white shadow-brand">
             R
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-black leading-tight tracking-tight sm:text-xl">
+            <h1
+              className={
+                'truncate text-lg font-black leading-tight tracking-tight ' +
+                'text-ink sm:text-xl dark:text-neutral-100'
+              }
+            >
               {puzzle.title}
             </h1>
             <p className="truncate text-[11px] leading-tight text-neutral-500 dark:text-neutral-400">
@@ -91,7 +99,11 @@ export const App = () => {
             </span>
             <span
               aria-label="Elapsed time"
-              className="rounded-md bg-brand-tint px-2 py-1 font-mono text-sm font-semibold tabular-nums text-brand dark:bg-brand-tint-dark dark:text-orange-300"
+              className={
+                'rounded-md bg-brand-tint px-2 py-1 font-mono text-sm ' +
+                'font-semibold tabular-nums text-brand-text ' +
+                'dark:bg-brand-tint-dark dark:text-brand-soft'
+              }
             >
               {formatTime(game.elapsedMs)}
             </span>
@@ -107,9 +119,12 @@ export const App = () => {
             <span
               key={`opponent-score-${opponentScore}`}
               aria-label="Opponent score"
-              className={`inline-block rounded-md border border-brand/30 bg-brand-tint px-2 py-1 font-mono text-xs font-semibold tabular-nums text-brand dark:bg-brand-tint-dark dark:text-orange-300${
-                judging ? ' animate-judge-score' : ''
-              }`}
+              className={`inline-block rounded-md border border-brand/30
+                bg-brand-tint px-2 py-1 font-mono text-xs font-semibold
+                tabular-nums text-brand-text dark:bg-brand-tint-dark
+                dark:text-brand-soft${
+                  judging ? ' animate-judge-score' : ''
+                }`}
             >
               AI {opponentScore} pts
             </span>

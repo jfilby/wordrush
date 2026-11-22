@@ -7,13 +7,13 @@ import { Button, Eyebrow } from './components/ui';
 
 export const Splash = () => (
   <div className="relative flex h-full w-full touch-pan-y items-center gap-3 overflow-hidden bg-white px-4 py-3 text-left dark:bg-neutral-950 sm:gap-4 sm:px-5">
-    <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-brand/10 to-transparent" />
-    <div className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand text-lg font-black text-white shadow-brand">
+    <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-ink/10 to-transparent" />
+    <div className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-ink text-lg font-black text-white shadow-brand">
       R
     </div>
     <div className="relative min-w-0 flex-1">
       <Eyebrow className="tracking-[0.2em]">WordRush</Eyebrow>
-      <h1 className="truncate text-base font-black leading-tight tracking-tight text-neutral-900 dark:text-white">
+      <h1 className="truncate text-base font-black leading-tight tracking-tight text-ink dark:text-white">
         The crossword race
       </h1>
       <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">

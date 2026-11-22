@@ -9,13 +9,13 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const buttonVariants: Record<ButtonVariant, string> = {
   primary:
-    'bg-brand text-white shadow-brand enabled:hover:bg-brand-hover ' +
+    'bg-brand text-ink shadow-brand enabled:hover:bg-brand-hover ' +
     'enabled:hover:shadow-md',
   secondary:
     'border border-neutral-300 bg-white text-neutral-800 shadow-sm ' +
-    'enabled:hover:border-brand/50 enabled:hover:text-brand ' +
+    'enabled:hover:border-brand/50 enabled:hover:text-brand-text ' +
     'dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 ' +
-    'dark:enabled:hover:border-brand/60 dark:enabled:hover:text-brand',
+    'dark:enabled:hover:border-brand/60 dark:enabled:hover:text-brand-soft',
   quiet:
     'text-neutral-600 enabled:hover:bg-neutral-100 ' +
     'enabled:hover:text-neutral-900 dark:text-neutral-400 ' +
@@ -50,7 +50,7 @@ type LabelProps = {
 
 export const Eyebrow = ({ children, className = '' }: LabelProps) => (
   <p
-    className={`text-[10px] font-bold uppercase tracking-[0.2em] text-brand ${className}`}
+    className={`text-[10px] font-bold uppercase tracking-[0.2em] text-brand-text ${className}`}
   >
     {children}
   </p>

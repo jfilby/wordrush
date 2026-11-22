@@ -33,9 +33,10 @@ export const Leaderboard = ({ rows, label = 'Fastest solves' }: Props) => (
             <span
               className={`flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-bold ${
                 row.rank === 1
-                  ? 'bg-brand text-white'
+                  ? 'bg-brand text-ink'
                   : row.rank <= 3
-                    ? 'bg-brand/10 text-brand dark:bg-brand/20'
+                    ? 'bg-brand/10 text-brand-text dark:bg-brand/20 ' +
+                      'dark:text-brand-soft'
                     : 'text-neutral-500 dark:text-neutral-400'
               }`}
             >
@@ -43,7 +44,13 @@ export const Leaderboard = ({ rows, label = 'Fastest solves' }: Props) => (
             </span>
             <span className="flex-1 truncate">{row.username}</span>
             {row.isCurrentUser && (
-              <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brand dark:bg-brand/20">
+              <span
+                className={
+                  'rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] ' +
+                  'font-bold uppercase tracking-wide text-brand-text ' +
+                  'dark:bg-brand/20 dark:text-brand-soft'
+                }
+              >
                 you
               </span>
             )}

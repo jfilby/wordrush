@@ -6,13 +6,17 @@ Spec for the visual polish pass across the client entrypoints.
 
 Defined in `src/client/index.css` under Tailwind 4 `@theme`:
 
-- `brand` `#d93900` and `brand-hover` `#b32e00` — action buttons,
-  brand marks, active accents.
-- `brand-tint` / `brand-tint-dark` — low-contrast surfaces for selected
-  clues, the clue bar, leaderboard highlights and letter tiles.
+The palette is sampled from the WordRush logo: navy and orange.
+
+- `ink` `#10294d` — logo navy for brand marks, headings and the top wash.
+- `brand` `#f26620` and `brand-hover` `#ff7a38` — action surfaces.
+- `brand-text` `#c4470e` — logo orange for text on light surfaces.
+- `brand-soft` `#ff9d54` — bright orange for text on navy surfaces.
+- `brand-tint` / `brand-tint-dark` — low-contrast orange and navy surfaces
+  for selected clues, the clue bar, leaderboard highlights and letter tiles.
 - `radius-card` — shared 14px radius for cards, banners and stat chips.
-- `shadow-card` / `shadow-brand` — quiet elevation for surfaces and a
-  colored lift for primary actions.
+- `shadow-card` / `shadow-brand` — quiet elevation for surfaces and an
+  orange lift for primary actions.
 - `animate-rise` — short entrance animation for page content and alerts.
 - `animate-judge-cell` / `animate-judge-word` — pulsing green judging glows.
 - `animate-judge-score` — small pop when a score changes during judging.
