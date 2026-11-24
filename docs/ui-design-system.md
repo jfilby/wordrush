@@ -52,13 +52,16 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
   and red reclaimed-letter animation. Draggable groups and IDs stay stable;
   decorative definitions and slots are non-draggable. Board and rack tiles
   share one class definition because dragology animates `className` while a
-  tile floats between them.
+  tile floats between them. Reclaimed letters target their final rack slots,
+  and reduced-motion preferences suppress SVG flyers.
 - `splash.tsx` — compact navy hero with the brand mark and primary button.
   Kept light for the inline feed view.
 
 ## Regression tests
 
-- `smoke.test.ts` renders every shared primitive and component.
+- `smoke.test.ts` renders every shared primitive and component, and guards
+  tile classes, reclaimed-letter destinations, and the on-dark eyebrow.
+- `DragBoard.test.ts` verifies reduced-motion behavior for SVG flyers.
 - `app-smoke.test.ts` mounts the full ready screen under jsdom.
 
 These caught a `dragology` constraint: SVG groups must not have a React

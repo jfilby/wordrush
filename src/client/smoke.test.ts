@@ -41,7 +41,6 @@ describe('ui smoke', () => {
         onRestart: noop,
       }),
       h(RacePanel, {
-        username: 'tester',
         opponentName: 'WordRush AI',
         score: 0,
         opponentScore: 0,
@@ -100,6 +99,14 @@ describe('ui smoke', () => {
     }
   });
 
+  it('supports an on-dark eyebrow tone', () => {
+    const markup = renderToString(
+      h(Eyebrow, { onDark: true, children: 'WordRush' })
+    );
+    expect(markup).toContain('text-brand-soft');
+    expect(markup).not.toContain('text-brand-text');
+  });
+
   it('keeps board and rack tile classes identical for dragging', () => {
     const letters = emptyGrid(puzzle);
     letters[1] = '.A...';
@@ -125,5 +132,38 @@ describe('ui smoke', () => {
     expect(markup.match(new RegExp(`class="${tileClass}"`, 'g'))).toHaveLength(
       2
     );
+  });
+
+  it('lands reclaimed letters in the next fixed rack slot', () => {
+    const markup = renderToString(
+      h(DragBoard, {
+        puzzle,
+        letters: emptyGrid(puzzle),
+        rack: ['A', 'B', 'C', 'D'].map((letter, index) => ({
+          id: `r${index}`,
+          letter,
+        })),
+        placements: {},
+        cursor: null,
+        activeCells: new Set<string>(),
+        correctCells: noCells,
+        wordCells: null,
+        flying: [
+          {
+            id: 'wrong',
+            letter: 'X',
+            from: { row: 1, col: 1 },
+            order: 0,
+            toRack: true,
+          },
+        ],
+        disabled: true,
+        onSelectCell: noop,
+        onPlaceTile: noop,
+        onMoveTile: noop,
+        onReturnTile: noop,
+      })
+    );
+    expect(markup).toContain('to="281 378"');
   });
 });

@@ -1,5 +1,5 @@
 import { DraggableRenderer, translate, type Draggable } from 'dragology';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RackTile } from '../../shared/api';
 import type { CellPos, PuzzleView } from '../../shared/crossword';
 import { BLOCK, EMPTY, RACK_SIZE, cellKey } from '../../shared/crossword';
@@ -42,6 +42,14 @@ const BOARD_X = 12;
 const BOARD_Y = 8;
 const RACK_TILE = 54;
 const RACK_GAP = 10;
+const RACK_SLOT_WIDTH = RACK_SIZE * RACK_TILE + (RACK_SIZE - 1) * RACK_GAP;
+
+const rackSlotStart = (width: number): number => (width - RACK_SLOT_WIDTH) / 2;
+
+const rackTileX = (width: number, rackCount: number, index: number): number => {
+  const offset = Math.floor((RACK_SIZE - rackCount) / 2);
+  return rackSlotStart(width) + (offset + index) * (RACK_TILE + RACK_GAP);
+};
 
 const blockCellClass =
   'fill-neutral-800 stroke-neutral-300 ' +
@@ -169,6 +177,16 @@ export const DragBoard = ({
   const svg = useRef<SVGSVGElement | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const dragging = useRef<string | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
 
   // Grid geometry follows the puzzle size so every difficulty tier fits.
   const boardSize = CELL * puzzle.size + GAP * (puzzle.size - 1);
@@ -187,9 +205,7 @@ export const DragBoard = ({
       wordCellsList.length > 0 ? wordRect(wordCellsList) : null;
     const Board: Draggable<BoardState> = ({ state: view, d, draggedId }) => {
       const rackTiles = view.tiles.filter((tile) => tile.row < 0);
-      const slotWidth = RACK_SIZE * RACK_TILE + (RACK_SIZE - 1) * RACK_GAP;
-      const rackSlotStartX = (baseWidth - slotWidth) / 2;
-      const rackOffset = Math.floor((RACK_SIZE - rackTiles.length) / 2);
+      const rackSlotStartX = rackSlotStart(baseWidth);
 
       return (
         <g>
@@ -398,8 +414,7 @@ export const DragBoard = ({
             ))}
             {rackTiles.map((tile) => {
               const index = rackTiles.findIndex((item) => item.id === tile.id);
-              const x =
-                rackSlotStartX + (rackOffset + index) * (RACK_TILE + RACK_GAP);
+              const x = rackTileX(baseWidth, rackTiles.length, index);
               return (
                 <g
                   id={tile.id}
@@ -565,16 +580,20 @@ export const DragBoard = ({
             }
           }}
         />
-        {flying.length > 0 && (
+        {flying.length > 0 && !reducedMotion && (
           <g pointerEvents="none">
             {flying.map((tile) => {
               const x = cellX(tile.from.col);
               const y = cellY(tile.from.row);
-              const width =
-                flying.length * RACK_TILE + (flying.length - 1) * RACK_GAP;
-              const start = (baseWidth - width) / 2;
+              const returningCount = flying.filter(
+                (item) => item.toRack
+              ).length;
+              const finalRackCount = Math.min(
+                RACK_SIZE,
+                rack.length + returningCount
+              );
               const toX = tile.toRack
-                ? start + tile.order * (RACK_TILE + RACK_GAP)
+                ? rackTileX(baseWidth, finalRackCount, rack.length + tile.order)
                 : baseWidth - CELL - x;
               const toY = tile.toRack ? rackY : y;
               const size = tile.toRack ? RACK_TILE : CELL;

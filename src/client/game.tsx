@@ -126,7 +126,6 @@ export const App = () => {
         {game.notice && <Alert tone="error">{game.notice}</Alert>}
 
         <RacePanel
-          username={game.username}
           opponentName={game.opponent.username}
           score={score}
           opponentScore={opponentScore}
