@@ -3,7 +3,8 @@ import { act, createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameResponse, RackTile } from '../../shared/api';
-import type { CellPos } from '../../shared/crossword';
+import type { CellPos, PuzzleView } from '../../shared/crossword';
+import type { Difficulty } from '../../shared/difficulty';
 import {
   buildCrossword,
   toPuzzleView,
@@ -39,6 +40,7 @@ const json = (body: unknown): Response =>
 /** The parts of the hook this test drives. */
 type GameView = {
   status: 'loading' | 'ready' | 'error';
+  puzzle: PuzzleView | null;
   letters: string[];
   placements: Record<string, string>;
   score: number;
@@ -49,6 +51,9 @@ type GameView = {
   endTurn: () => Promise<void>;
   endingTurn: boolean;
   restarting: boolean;
+  switchingDifficulty: boolean;
+  canSwitchDifficulty: boolean;
+  selectDifficulty: (difficulty: Difficulty) => Promise<void>;
   canEndTurn: boolean;
 };
 
@@ -68,6 +73,7 @@ describe('useGame', () => {
   let turns: { letters: string[]; rack: RackTile[] }[];
   let loads: string[];
   let submits: string[][];
+  let selections: Difficulty[];
   let loaded: GameResponse;
   let turnGate: Promise<void> | null;
   let releaseTurn: (() => void) | null;
@@ -80,6 +86,7 @@ describe('useGame', () => {
     turns = [];
     loads = [];
     submits = [];
+    selections = [];
     turnGate = null;
     releaseTurn = null;
 
@@ -111,6 +118,19 @@ describe('useGame', () => {
         if (url === '/api/game') {
           loads.push(url);
           return json(loaded);
+        }
+        if (url === '/api/game/difficulty') {
+          const body: { difficulty: Difficulty } = JSON.parse(
+            String(init?.body)
+          );
+          selections.push(body.difficulty);
+          return json({
+            ...loaded,
+            difficulty: body.difficulty,
+            puzzle: { ...loaded.puzzle, difficulty: body.difficulty },
+            score: 99,
+            turn: 4,
+          });
         }
         if (url.endsWith('/api/game/letters')) return json({ type: 'saved' });
         if (url.endsWith('/api/game/submit')) {
@@ -168,6 +188,29 @@ describe('useGame', () => {
       });
     }
   };
+
+  it('switches difficulty after saving pending progress', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+
+    await act(async () => {
+      await game?.selectDifficulty('medium');
+    });
+
+    expect(selections).toEqual(['medium']);
+    expect(game?.puzzle?.difficulty).toBe('medium');
+    expect(game?.score).toBe(99);
+    expect(game?.placements).toEqual({});
+    const save = vi
+      .mocked(fetch)
+      .mock.calls.find(([input]) =>
+        String(input).endsWith('/api/game/letters')
+      );
+    expect(String(save?.[1]?.body)).toContain('"difficulty":"easy"');
+  });
 
   it('adds every turn to the score shown to the player', async () => {
     await act(async () => {
@@ -267,7 +310,7 @@ describe('useGame', () => {
     expect(turns).toHaveLength(0);
   });
 
-  it('leaves the difficulty to the post on every game request', async () => {
+  it('loads the default and tags turn requests with difficulty', async () => {
     await act(async () => {
       root.render(createElement(Probe));
     });
@@ -279,10 +322,12 @@ describe('useGame', () => {
       await game?.endTurn();
     });
 
-    const paths = vi
-      .mocked(fetch)
-      .mock.calls.map((call) => String(call[0]));
+    const paths = vi.mocked(fetch).mock.calls.map((call) => String(call[0]));
     expect(paths).not.toContainEqual(expect.stringContaining('difficulty='));
+    const turn = vi
+      .mocked(fetch)
+      .mock.calls.find(([input]) => String(input).endsWith('/api/game/turn'));
+    expect(String(turn?.[1]?.body)).toContain('"difficulty":"easy"');
     expect(turns.at(-1)?.letters).toEqual(['C..', '...', '...']);
   });
 

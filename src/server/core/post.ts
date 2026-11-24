@@ -21,7 +21,7 @@ export const postDifficulty = (data: unknown): Difficulty => {
   return isDifficulty(raw) ? raw : DEFAULT_DIFFICULTY;
 };
 
-/** One post is one game, with its own name and difficulty. */
+/** One post is one named game with a default difficulty. */
 export const createPost = async (
   input: PostInput = {},
   random?: () => number

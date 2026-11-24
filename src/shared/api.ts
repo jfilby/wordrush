@@ -1,8 +1,4 @@
-import {
-  RACK_SIZE,
-  type CellPos,
-  type PuzzleView,
-} from './crossword';
+import { RACK_SIZE, type CellPos, type PuzzleView } from './crossword';
 import type { Difficulty } from './difficulty';
 
 export type LeaderboardRow = {
@@ -101,9 +97,12 @@ export type GameResponse = {
 export type SaveLettersRequest = {
   letters: string[];
   rack: RackTile[];
+  difficulty?: Difficulty;
 };
 
-export type RestartRequest = Record<string, never>;
+export type RestartRequest = {
+  difficulty?: Difficulty;
+};
 
 export type SaveLettersResponse = {
   type: 'saved';
@@ -112,6 +111,7 @@ export type SaveLettersResponse = {
 export type EndTurnRequest = {
   letters: string[];
   rack: RackTile[];
+  difficulty?: Difficulty;
 };
 
 export type EndTurnResponse = {
@@ -135,6 +135,7 @@ export type EndTurnResponse = {
 
 export type SubmitRequest = {
   letters: string[];
+  difficulty?: Difficulty;
 };
 
 export type SubmitResponse =

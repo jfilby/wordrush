@@ -1,5 +1,5 @@
 import type { Difficulty } from '../../shared/difficulty';
-import { DIFFICULTY_LABELS } from '../../shared/difficulty';
+import { DIFFICULTIES, DIFFICULTY_LABELS } from '../../shared/difficulty';
 import { BrandMark, Button } from './ui';
 
 type Props = {
@@ -7,6 +7,9 @@ type Props = {
   author: string;
   username: string;
   difficulty: Difficulty;
+  switchingDifficulty: boolean;
+  canSwitchDifficulty: boolean;
+  onSelectDifficulty: (difficulty: Difficulty) => void;
   restarting: boolean;
   canRestart: boolean;
   onRestart: () => void;
@@ -45,6 +48,9 @@ export const GameHeader = ({
   author,
   username,
   difficulty,
+  switchingDifficulty,
+  canSwitchDifficulty,
+  onSelectDifficulty,
   restarting,
   canRestart,
   onRestart,
@@ -86,18 +92,47 @@ export const GameHeader = ({
         </p>
       </div>
     </div>
-    <div className="flex items-center gap-2">
-      <span
-        aria-label={`Difficulty: ${DIFFICULTY_LABELS[difficulty]}`}
+    <div
+      className={
+        'flex basis-full flex-wrap items-center justify-between gap-2 ' +
+        'sm:basis-auto sm:justify-end'
+      }
+    >
+      <div
+        role="group"
+        aria-label="Difficulty"
+        aria-busy={switchingDifficulty}
         className={
-          'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 ' +
-          'text-xs font-semibold ring-1 ring-inset ' +
-          difficultyStyles[difficulty]
+          'flex items-center gap-0.5 rounded-full border border-neutral-200 ' +
+          'bg-neutral-100 p-0.5 dark:border-neutral-800 ' +
+          'dark:bg-neutral-900'
         }
       >
-        <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-        {DIFFICULTY_LABELS[difficulty]}
-      </span>
+        {DIFFICULTIES.map((level) => {
+          const active = level === difficulty;
+          return (
+            <button
+              key={level}
+              type="button"
+              aria-pressed={active}
+              disabled={!canSwitchDifficulty}
+              onClick={() => onSelectDifficulty(level)}
+              className={
+                'rounded-full px-2.5 py-1 text-[11px] font-semibold ' +
+                'transition-colors disabled:cursor-not-allowed ' +
+                'disabled:opacity-50 ' +
+                (active
+                  ? `${difficultyStyles[level]} ring-1 ring-inset`
+                  : 'text-neutral-500 hover:bg-white hover:text-neutral-900 ' +
+                    'dark:text-neutral-400 dark:hover:bg-neutral-800 ' +
+                    'dark:hover:text-neutral-50')
+              }
+            >
+              {DIFFICULTY_LABELS[level]}
+            </button>
+          );
+        })}
+      </div>
       <Button
         variant="quiet"
         onClick={onRestart}

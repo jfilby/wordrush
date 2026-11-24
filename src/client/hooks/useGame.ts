@@ -22,6 +22,7 @@ import {
   cellKey,
   orderedEntries,
 } from '../../shared/crossword';
+import type { Difficulty } from '../../shared/difficulty';
 import { useJudging, type JudgingInput } from './useJudging';
 
 export type Cursor = CellPos & { direction: Direction };
@@ -53,6 +54,7 @@ type State = {
   submitting: boolean;
   endingTurn: boolean;
   restarting: boolean;
+  switchingDifficulty: boolean;
 };
 
 const initialState: State = {
@@ -80,6 +82,7 @@ const initialState: State = {
   submitting: false,
   endingTurn: false,
   restarting: false,
+  switchingDifficulty: false,
 };
 
 const indexPuzzle = (puzzle: PuzzleView | null): PuzzleIndex => {
@@ -157,6 +160,7 @@ const stateFromGame = (data: GameResponse): State => ({
   submitting: false,
   endingTurn: false,
   restarting: false,
+  switchingDifficulty: false,
 });
 
 export const useGame = () => {
@@ -227,7 +231,14 @@ export const useGame = () => {
 
   // Persist progress after a short idle period.
   useEffect(() => {
-    if (state.status !== 'ready' || state.completion) return;
+    if (
+      state.status !== 'ready' ||
+      state.completion ||
+      state.switchingDifficulty ||
+      !state.puzzle
+    ) {
+      return;
+    }
     const snapshot = `${state.letters.join('/')}|${rackSnapshot(state.rack)}`;
     if (snapshot === savedRef.current) return;
     const timer = setTimeout(() => {
@@ -238,13 +249,21 @@ export const useGame = () => {
         body: JSON.stringify({
           letters: state.letters,
           rack: state.rack,
+          difficulty: state.puzzle?.difficulty,
         }),
       }).catch((error: unknown) => {
         console.error('Failed to save progress', error);
       });
     }, 600);
     return () => clearTimeout(timer);
-  }, [state.letters, state.rack, state.status, state.completion]);
+  }, [
+    state.letters,
+    state.rack,
+    state.status,
+    state.completion,
+    state.puzzle,
+    state.switchingDifficulty,
+  ]);
 
   const selectCell = useCallback(
     (pos: CellPos) => {
@@ -420,7 +439,8 @@ export const useGame = () => {
       !state.puzzle ||
       state.completion ||
       state.endingTurn ||
-      state.restarting
+      state.restarting ||
+      state.switchingDifficulty
     ) {
       return;
     }
@@ -433,6 +453,7 @@ export const useGame = () => {
         body: JSON.stringify({
           letters: lettersRef.current,
           rack: rackRef.current,
+          difficulty: state.puzzle.difficulty,
         }),
       });
       const data: EndTurnResponse | ErrorResponse = await response.json();
@@ -478,14 +499,21 @@ export const useGame = () => {
         notice: 'Could not end your turn. Try again.',
       }));
     }
-  }, [state.puzzle, state.completion, state.endingTurn, state.restarting]);
+  }, [
+    state.puzzle,
+    state.completion,
+    state.endingTurn,
+    state.restarting,
+    state.switchingDifficulty,
+  ]);
 
   const restart = useCallback(async () => {
     if (
       state.status !== 'ready' ||
       state.restarting ||
       state.submitting ||
-      state.endingTurn
+      state.endingTurn ||
+      state.switchingDifficulty
     ) {
       return;
     }
@@ -496,7 +524,7 @@ export const useGame = () => {
       const response = await fetch('/api/game/restart', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ difficulty: state.puzzle?.difficulty }),
       });
       const data: GameResponse | ErrorResponse = await response.json();
       if (epoch !== epochRef.current) return;
@@ -523,17 +551,102 @@ export const useGame = () => {
     }
   }, [
     state.status,
+    state.puzzle,
     state.restarting,
     state.submitting,
     state.endingTurn,
+    state.switchingDifficulty,
   ]);
+
+  const selectDifficulty = useCallback(
+    async (difficulty: Difficulty) => {
+      if (
+        state.status !== 'ready' ||
+        !state.puzzle ||
+        state.puzzle.difficulty === difficulty ||
+        state.switchingDifficulty ||
+        state.submitting ||
+        state.endingTurn ||
+        state.restarting ||
+        judging !== null
+      ) {
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        switchingDifficulty: true,
+        notice: null,
+      }));
+      epochRef.current += 1;
+      const epoch = epochRef.current;
+      const snapshot = `${lettersRef.current.join('/')}|${rackSnapshot(
+        rackRef.current
+      )}`;
+      try {
+        if (!state.completion && snapshot !== savedRef.current) {
+          const saved = await fetch('/api/game/letters', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              letters: lettersRef.current,
+              rack: rackRef.current,
+              difficulty: state.puzzle.difficulty,
+            }),
+          });
+          if (!saved.ok) throw new Error('Could not save progress');
+          savedRef.current = snapshot;
+        }
+        const response = await fetch('/api/game/difficulty', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ difficulty }),
+        });
+        const data: GameResponse | ErrorResponse = await response.json();
+        if (epoch !== epochRef.current) return;
+        if (data.type !== 'game') {
+          setState((prev) => ({
+            ...prev,
+            switchingDifficulty: false,
+            notice: data.message,
+          }));
+          return;
+        }
+        savedRef.current = `${data.letters.join('/')}|${rackSnapshot(
+          data.rack
+        )}`;
+        submittedRef.current = '';
+        setNow(Date.now());
+        setJudgingInput(null);
+        setState(stateFromGame(data));
+      } catch (error) {
+        if (epoch !== epochRef.current) return;
+        console.error('Failed to switch difficulty', error);
+        setState((prev) => ({
+          ...prev,
+          switchingDifficulty: false,
+          notice: 'Could not switch difficulty. Try again.',
+        }));
+      }
+    },
+    [
+      state.status,
+      state.puzzle,
+      state.completion,
+      state.switchingDifficulty,
+      state.submitting,
+      state.endingTurn,
+      state.restarting,
+      judging,
+    ]
+  );
 
   const submit = useCallback(async () => {
     if (
       !state.puzzle ||
       state.completion ||
       state.submitting ||
-      state.restarting
+      state.restarting ||
+      state.switchingDifficulty
     ) {
       return;
     }
@@ -549,6 +662,7 @@ export const useGame = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           letters: lettersRef.current,
+          difficulty: state.puzzle.difficulty,
         }),
       });
       const data: SubmitResponse | ErrorResponse = await response.json();
@@ -585,7 +699,13 @@ export const useGame = () => {
         notice: 'Could not submit. Try again.',
       }));
     }
-  }, [state.puzzle, state.completion, state.submitting, state.restarting]);
+  }, [
+    state.puzzle,
+    state.completion,
+    state.submitting,
+    state.restarting,
+    state.switchingDifficulty,
+  ]);
 
   // Tiles placed this turn have not been judged yet. A full grid made of
   // pending placements must wait for the turn result before it is submitted.
@@ -593,6 +713,7 @@ export const useGame = () => {
   const filledSnapshot =
     state.status === 'ready' &&
     !state.completion &&
+    !state.switchingDifficulty &&
     !hasPending &&
     isFilled(state.puzzle, state.letters)
       ? state.letters.join('/')
@@ -633,12 +754,21 @@ export const useGame = () => {
       !state.completion &&
       !state.submitting &&
       !state.endingTurn &&
-      !state.restarting,
+      !state.restarting &&
+      !state.switchingDifficulty,
     canRestart:
       state.status === 'ready' &&
       !state.restarting &&
       !state.submitting &&
-      !state.endingTurn,
+      !state.endingTurn &&
+      !state.switchingDifficulty,
+    canSwitchDifficulty:
+      state.status === 'ready' &&
+      !state.switchingDifficulty &&
+      !state.submitting &&
+      !state.endingTurn &&
+      !state.restarting &&
+      judging === null,
     selectCell,
     selectEntry,
     nextEntry,
@@ -648,5 +778,6 @@ export const useGame = () => {
     returnTile,
     endTurn,
     restart,
+    selectDifficulty,
   };
 };

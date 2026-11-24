@@ -31,6 +31,9 @@ vi.mock('./hooks/useGame', () => ({
     },
     notice: null,
     judging: null,
+    switchingDifficulty: false,
+    canSwitchDifficulty: true,
+    selectDifficulty: noop,
     submitting: false,
     endingTurn: false,
     restarting: false,
@@ -60,6 +63,9 @@ describe('App', () => {
     expect(document.body.textContent).toContain(puzzle.title);
     expect(document.body.textContent).toContain('Easy solves');
     expect(document.querySelector('[aria-label="Race status"]')).not.toBeNull();
+    expect(
+      document.querySelectorAll('[aria-label="Difficulty"] button')
+    ).toHaveLength(3);
     expect(document.body.textContent).not.toContain('Crossword grid');
     expect(document.querySelector('[aria-label="Grid progress"]')).toBeNull();
     expect(

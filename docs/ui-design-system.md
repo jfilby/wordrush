@@ -39,7 +39,8 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
 
 ## Components
 
-- `GameHeader.tsx` — brand mark, puzzle metadata, difficulty chip and restart.
+- `GameHeader.tsx` — brand mark, puzzle metadata, Easy/Medium/Hard switcher,
+  and restart control.
 - `RacePanel.tsx` — navy scoreboard with both players, elapsed time, turn,
   lead status and a live turn indicator.
 - `game.tsx` — gradient wash, animated entrance, shared buttons/alerts and a

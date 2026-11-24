@@ -118,6 +118,11 @@ export const App = () => {
           author={puzzle.author}
           username={game.username}
           difficulty={puzzle.difficulty}
+          switchingDifficulty={game.switchingDifficulty}
+          canSwitchDifficulty={game.canSwitchDifficulty}
+          onSelectDifficulty={(difficulty) =>
+            void game.selectDifficulty(difficulty)
+          }
           restarting={game.restarting}
           canRestart={game.canRestart && judging === null}
           onRestart={() => void game.restart()}
@@ -172,7 +177,8 @@ export const App = () => {
                   game.completion !== null ||
                   game.endingTurn ||
                   game.submitting ||
-                  game.restarting
+                  game.restarting ||
+                  game.switchingDifficulty
                 }
                 onSelectCell={selectCell}
                 onPlaceTile={game.placeTile}

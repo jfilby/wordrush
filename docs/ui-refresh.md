@@ -9,8 +9,8 @@ embedded viewport without changing gameplay, APIs, or persistence.
 
 - Replace the crowded stat chips with a navy race panel for both scores,
   elapsed time, turn number, and a concise turn status.
-- Give the puzzle header a stronger WordRush mark, clearer authorship, a
-  difficulty chip, and an always-visible restart action.
+- Give the puzzle header a stronger WordRush mark, clearer authorship, an
+  Easy/Medium/Hard switcher, and an always-visible restart action.
 - Place a more tactile board and five-slot letter rack directly beneath the
   active clue.
 - Keep the orange/navy palette, dark mode, and judging animations.

@@ -52,8 +52,7 @@ const mock = vi.hoisted(() => {
       return 1;
     },
     expire: async (): Promise<void> => undefined,
-    hKeys: async (key: string): Promise<string[]> =>
-      [...hashOf(key).keys()],
+    hKeys: async (key: string): Promise<string[]> => [...hashOf(key).keys()],
     hSet: async (
       key: string,
       values: Record<string, string>
@@ -211,6 +210,50 @@ describe('game API', () => {
     expect(game.difficulty).toBe('easy');
   });
 
+  it('loads a selected difficulty and keeps the post default', async () => {
+    for (const difficulty of ['medium', 'hard'] as const) {
+      const game = await postJson<GameResponse>('/game/difficulty', {
+        difficulty,
+      });
+      expect(game.difficulty).toBe(difficulty);
+      expect(game.puzzle.difficulty).toBe(difficulty);
+      expect(game.puzzle.size).toBe(difficulty === 'medium' ? 7 : 9);
+    }
+    expect((await getGame()).difficulty).toBe('easy');
+  });
+
+  it('rejects an invalid difficulty selection', async () => {
+    const response = await api.request('/game/difficulty', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ difficulty: 'expert' }),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('keeps saved progress separate for each difficulty', async () => {
+    const medium = await postJson<GameResponse>('/game/difficulty', {
+      difficulty: 'medium',
+    });
+    const cell = medium.puzzle.cells.find((item) => !item.block);
+    const tile = medium.rack[0];
+    if (!cell || !tile) throw new Error('Medium game is not ready');
+    const letters = setChar(medium.letters, cell, tile.letter);
+    const rack = medium.rack.slice(1);
+    await postJson('/game/letters', {
+      difficulty: 'medium',
+      letters,
+      rack,
+    });
+
+    const reloaded = await postJson<GameResponse>('/game/difficulty', {
+      difficulty: 'medium',
+    });
+    expect(reloaded.letters).toEqual(letters);
+    expect(reloaded.rack).toEqual(rack);
+    expect((await getGame()).letters).not.toEqual(letters);
+  });
+
   it('rejects a turn that places more letters than a rack holds', async () => {
     await getGame();
     const response = await api.request('/game/turn', {
@@ -323,7 +366,8 @@ describe('game API', () => {
       0
     );
     expect(judged.delta).toBe(
-      judged.judgement.correct.length - judged.judgement.wrong.length +
+      judged.judgement.correct.length -
+        judged.judgement.wrong.length +
         wordPoints
     );
     expect(judged.opponentJudgement.wrong).toEqual([]);
@@ -432,7 +476,8 @@ describe('game API', () => {
     const answerTiles = makeTiles(targets.map((cell) => answerAt(cell)));
     issueRack('u1', [...answerTiles, ...kept]);
     let letters = game.letters;
-    for (const cell of targets) letters = setChar(letters, cell, answerAt(cell));
+    for (const cell of targets)
+      letters = setChar(letters, cell, answerAt(cell));
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters,
@@ -541,7 +586,10 @@ describe('game API', () => {
     }
     const spare = makeTiles(['X', 'Y', 'Z'], 'spare');
     issueRack('u1', [
-      ...makeTiles(firstTwo.map((cell) => answerAt(cell)), 'partial'),
+      ...makeTiles(
+        firstTwo.map((cell) => answerAt(cell)),
+        'partial'
+      ),
       ...spare,
     ]);
     const partial = await postJson<EndTurnResponse>('/game/turn', {
@@ -610,9 +658,9 @@ describe('game API', () => {
     expect(move.placed).toBeGreaterThanOrEqual(1);
     expect(move.placed).toBeLessThanOrEqual(5);
     expect(ended.opponent.score).toBeGreaterThan(0);
-    expect(ended.letters.join('').replace(/[^A-Z]/g, '').length).toBeGreaterThan(
-      0
-    );
+    expect(
+      ended.letters.join('').replace(/[^A-Z]/g, '').length
+    ).toBeGreaterThan(0);
     expect((await getGame()).opponent).toEqual(ended.opponent);
   });
 
@@ -630,9 +678,9 @@ describe('game API', () => {
 
     expect(ended.score).toBe(1);
     expect(ended.letters[white.row]?.[white.col]).toBe(answerAt(white));
-    expect(ended.letters.join('').replace(/[^A-Z]/g, '').length).toBeGreaterThan(
-      1
-    );
+    expect(
+      ended.letters.join('').replace(/[^A-Z]/g, '').length
+    ).toBeGreaterThan(1);
     expect((await getGame()).score).toBe(1);
   });
 
@@ -894,7 +942,7 @@ describe('game API', () => {
     expect(Number(ai.get('turn'))).toBe(2);
   });
 
-  it('does not publish the solution to the shared board on submit', async () => {
+  it('does not publish the solution on submit', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
 
