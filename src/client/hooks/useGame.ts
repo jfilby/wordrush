@@ -38,6 +38,7 @@ type State = {
   puzzle: PuzzleView | null;
   letters: string[];
   rack: RackTile[];
+  pileCount: number;
   /** Cell key to the rack tile that filled it, for stable drag ids. */
   placements: Record<string, string>;
   turn: number;
@@ -63,6 +64,7 @@ const initialState: State = {
   puzzle: null,
   letters: [],
   rack: [],
+  pileCount: 0,
   placements: {},
   turn: 1,
   score: 0,
@@ -146,6 +148,7 @@ const stateFromGame = (data: GameResponse): State => ({
   puzzle: data.puzzle,
   letters: data.letters,
   rack: data.rack,
+  pileCount: data.pileCount,
   placements: {},
   turn: data.turn,
   score: data.score,
@@ -449,6 +452,7 @@ export const useGame = () => {
       ...prev,
       letters: data.letters,
       rack: data.rack,
+      pileCount: data.pileCount,
       // Every surviving letter is now committed, so no tile is movable.
       placements: {},
       turn: data.turn,
@@ -520,6 +524,7 @@ export const useGame = () => {
         state.switchingDifficulty ||
         state.submitting ||
         judging !== null ||
+        state.pileCount === 0 ||
         swapIds.length === 0
       ) {
         return false;
@@ -567,6 +572,7 @@ export const useGame = () => {
       state.restarting,
       state.switchingDifficulty,
       state.submitting,
+      state.pileCount,
       judging,
       applyTurn,
     ]
@@ -835,6 +841,7 @@ export const useGame = () => {
       !state.restarting &&
       !state.switchingDifficulty &&
       judging === null &&
+      state.pileCount > 0 &&
       state.rack.length > 0,
     canSwitchDifficulty:
       state.status === 'ready' &&

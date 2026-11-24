@@ -499,6 +499,17 @@ describe('game API', () => {
     expect(reloaded.rack).toEqual(ended.rack);
   });
 
+  it('reports when the shared pile runs out', async () => {
+    const game = await getGame();
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('inventory', JSON.stringify([]));
+
+    const empty = await getGame();
+    expect(empty.pileCount).toBe(0);
+    expect(empty.rack).toEqual(game.rack);
+  });
+
   it('swaps selected rack letters from the shared inventory', async () => {
     const game = await getGame();
     const full = makeTiles(['X', 'Y', 'Z', 'Q', 'R'], 'swap');
@@ -530,6 +541,7 @@ describe('game API', () => {
     expect(ended.rack.slice(0, 3).map((tile) => tile.id)).toEqual(
       full.slice(2).map((tile) => tile.id)
     );
+    expect(ended.pileCount).toBe(3);
     expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual(['C', 'X', 'Y']);
   });
 

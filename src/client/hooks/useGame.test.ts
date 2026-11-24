@@ -50,6 +50,7 @@ type GameView = {
   moveTile: (tileId: string, pos: CellPos) => void;
   returnTile: (tileId: string) => void;
   rack: RackTile[];
+  pileCount: number;
   endTurn: () => Promise<void>;
   endingTurn: boolean;
   restarting: boolean;
@@ -102,6 +103,7 @@ describe('useGame', () => {
       puzzle: toPuzzleView(crossword),
       letters: ['...', '...', '...'],
       rack: makeRack(),
+      pileCount: 3,
       turn: 1,
       score: 0,
       startedAt: Date.now(),
@@ -154,6 +156,7 @@ describe('useGame', () => {
               { id: 'new-1', letter: 'N' },
               { id: 'new-2', letter: 'W' },
             ],
+            pileCount: loaded.pileCount - body.swapIds.length,
             turn: 2,
             score: 0,
             delta: 0,
@@ -189,6 +192,7 @@ describe('useGame', () => {
             type: 'turn',
             letters: body.letters,
             rack: body.rack,
+            pileCount: loaded.pileCount,
             turn,
             score: turn - 1,
             delta: 1,
@@ -244,6 +248,21 @@ describe('useGame', () => {
         String(input).endsWith('/api/game/letters')
       );
     expect(String(save?.[1]?.body)).toContain('"difficulty":"easy"');
+  });
+
+  it('disables swapping when the pile is empty', async () => {
+    loaded.pileCount = 0;
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    expect(game?.pileCount).toBe(0);
+    expect(game?.canSwap).toBe(false);
+    await act(async () => {
+      expect(await game?.swapTurn(['tile-0'])).toBe(false);
+    });
+    expect(swaps).toEqual([]);
   });
 
   it('swaps selected rack letters and ends the turn', async () => {

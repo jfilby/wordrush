@@ -37,6 +37,7 @@ const AI_NAME = 'WordRush AI';
 export type Attempt = {
   letters: string[];
   rack: RackTile[];
+  pileCount: number;
   turn: number;
   score: number;
   startedAt: number;
@@ -46,6 +47,7 @@ export type Attempt = {
 export type TurnResult = {
   letters: string[];
   rack: RackTile[];
+  pileCount: number;
   turn: number;
   score: number;
   delta: number;
@@ -435,9 +437,18 @@ export const loadAttempt = async (
     board = { ...board, inventory: draw.remaining };
     await saveBoard(postId, difficulty, board);
   }
+  const result = {
+    letters,
+    rack,
+    pileCount: board.inventory.length,
+    turn,
+    score,
+    startedAt: startedAt ?? Date.now(),
+    elapsedMs,
+  };
 
   if (startedAt === null) {
-    const now = Date.now();
+    const now = result.startedAt;
     await redis.hSet(playersKey(postId, difficulty), { [userId]: '1' });
     await redis.hSet(key, {
       startedAt: String(now),
@@ -448,7 +459,7 @@ export const loadAttempt = async (
       score: String(score),
       pending: '{}',
     });
-    return { letters, rack, turn, score, startedAt: now, elapsedMs };
+    return result;
   }
 
   if (storedRack === null) {
@@ -458,7 +469,7 @@ export const loadAttempt = async (
   if (scoreNumber(stored.score) !== score) {
     await redis.hSet(key, { score: String(score) });
   }
-  return { letters, rack, turn, score, startedAt, elapsedMs };
+  return result;
 };
 
 /** Saves unjudged placements separately from the shared board. */
@@ -884,6 +895,7 @@ const judgeTurn = async (params: {
   return {
     letters: board.letters,
     rack: human.rack,
+    pileCount: board.inventory.length,
     turn,
     score: human.score,
     delta: human.delta,

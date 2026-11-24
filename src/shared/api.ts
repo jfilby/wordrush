@@ -80,6 +80,8 @@ export type GameResponse = {
   puzzle: PuzzleView;
   /** Rows of `A`-`Z` letters, `.` empty, `#` block. */
   letters: string[];
+  /** How many unissued letters remain in the shared pile. */
+  pileCount: number;
   /** Up to five letters the player can drag onto the board. */
   rack: RackTile[];
   /** Starts at 1 and increments whenever a turn ends. */
@@ -137,6 +139,8 @@ export type EndTurnResponse = {
   opponent: OpponentView;
   /** Per-cell feedback for the human move, before the AI moved. */
   judgement: Judgement;
+  /** How many unissued letters remain in the shared pile. */
+  pileCount: number;
   /** Per-cell feedback for the AI move on the updated board. */
   opponentJudgement: Judgement;
 };

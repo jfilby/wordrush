@@ -271,16 +271,40 @@ export const App = () => {
                       {game.endingTurn ? 'Ending turn…' : 'End turn'}
                       <span aria-hidden="true">→</span>
                     </Button>
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setSwapIds(new Set());
-                        setSwapMode(true);
-                      }}
-                      disabled={!game.canSwap}
-                    >
-                      Swap
-                    </Button>
+                    <span className="group relative inline-flex">
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setSwapIds(new Set());
+                          setSwapMode(true);
+                        }}
+                        disabled={!game.canSwap}
+                        aria-describedby={
+                          game.canSwap ? undefined : 'swap-unavailable-hint'
+                        }
+                      >
+                        Swap
+                      </Button>
+                      {!game.canSwap && (
+                        <span
+                          id="swap-unavailable-hint"
+                          role="tooltip"
+                          className={
+                            'pointer-events-none absolute bottom-full left-1/2 ' +
+                            'z-10 mb-2 w-max max-w-56 -translate-x-1/2 ' +
+                            'rounded-lg bg-ink px-3 py-2 text-center text-xs ' +
+                            'font-medium text-white opacity-0 shadow-lg ' +
+                            'transition-opacity group-hover:opacity-100 ' +
+                            'group-focus-within:opacity-100 ' +
+                            'dark:bg-neutral-100 dark:text-neutral-900'
+                          }
+                        >
+                          {game.pileCount === 0
+                            ? 'No letters left in the pile to swap.'
+                            : 'Swapping is unavailable right now.'}
+                        </span>
+                      )}
+                    </span>
                   </div>
                 ))}
               {!judging && (game.lastTurn || game.opponent.lastMove) && (
