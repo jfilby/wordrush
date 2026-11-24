@@ -137,6 +137,7 @@ export const App = () => {
           elapsedMs={game.elapsedMs}
           turn={game.turn}
           isJudging={judging !== null}
+          isDealing={(judging?.dealing.length ?? 0) > 0}
           isEndingTurn={game.endingTurn}
           completed={game.completion !== null}
         />
@@ -172,6 +173,7 @@ export const App = () => {
                 correctCells={judging?.correct ?? noCells}
                 wordCells={judging?.word ?? null}
                 flying={judging?.flying ?? []}
+                dealing={judging?.dealing ?? []}
                 disabled={
                   judging !== null ||
                   game.completion !== null ||

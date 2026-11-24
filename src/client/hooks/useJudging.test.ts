@@ -57,7 +57,7 @@ describe('buildJudgingFrames', () => {
   it('replays wrong letters, then correct cells, then each word', () => {
     const frames = buildJudgingFrames({ response, before });
 
-    expect(frames).toHaveLength(5);
+    expect(frames).toHaveLength(6);
     expect(frames[0]?.flying).toEqual([
       {
         id: 'w1',
@@ -72,10 +72,20 @@ describe('buildJudgingFrames', () => {
     expect(frames[1]?.correct.has('0:0')).toBe(true);
     expect(frames[2]?.word?.has('0:2')).toBe(true);
     expect(frames[2]?.score).toBe(3);
-    expect(frames[3]?.letters).toEqual(response.letters);
-    expect(frames[3]?.opponentScore).toBe(1);
-    expect(frames[4]?.word?.has('1:0')).toBe(true);
-    expect(frames[4]?.opponentScore).toBe(4);
+    expect(frames[3]?.dealing).toEqual([
+      {
+        id: 'ai-1:2',
+        letter: 'E',
+        to: { row: 1, col: 2 },
+        order: 0,
+      },
+    ]);
+    expect(frames[3]?.letters[1]?.[2]).toBe('.');
+    expect(frames[3]?.opponentScore).toBe(0);
+    expect(frames[4]?.letters).toEqual(response.letters);
+    expect(frames[4]?.opponentScore).toBe(1);
+    expect(frames[5]?.word?.has('1:0')).toBe(true);
+    expect(frames[5]?.opponentScore).toBe(4);
   });
 
   it('sends opponent letters off the board instead of to the rack', () => {
@@ -97,10 +107,7 @@ describe('buildJudgingFrames', () => {
   });
 
   it('stays idle when the response has no judging detail', () => {
-    const mockish: Omit<
-      EndTurnResponse,
-      'judgement' | 'opponentJudgement'
-    > = {
+    const mockish: Omit<EndTurnResponse, 'judgement' | 'opponentJudgement'> = {
       type: response.type,
       letters: response.letters,
       rack: response.rack,
@@ -141,11 +148,22 @@ describe('useJudging', () => {
       });
       expect(seen.at(-1)?.word).toBeNull();
       expect(seen.at(-1)?.correct.has('0:0')).toBe(true);
-      for (const delay of [650, 500, 650]) {
-        await act(async () => {
-          vi.advanceTimersByTime(delay);
-        });
-      }
+      await act(async () => {
+        vi.advanceTimersByTime(650);
+      });
+      expect(seen.at(-1)?.word?.has('0:2')).toBe(true);
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(seen.at(-1)?.dealing).toHaveLength(1);
+      expect(seen.at(-1)?.letters[1]?.[2]).toBe('.');
+      await act(async () => {
+        vi.advanceTimersByTime(900);
+      });
+      expect(seen.at(-1)?.opponentScore).toBe(1);
+      await act(async () => {
+        vi.advanceTimersByTime(650);
+      });
       expect(seen.at(-1)?.opponentScore).toBe(4);
       await act(async () => {
         vi.advanceTimersByTime(1000);

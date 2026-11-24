@@ -4,7 +4,7 @@ import type { RackTile } from '../../shared/api';
 import type { CellPos, PuzzleView } from '../../shared/crossword';
 import { BLOCK, EMPTY, RACK_SIZE, cellKey } from '../../shared/crossword';
 import type { Cursor } from '../hooks/useGame';
-import type { FlyingLetter } from '../hooks/useJudging';
+import type { DealtLetter, FlyingLetter } from '../hooks/useJudging';
 
 type BoardTile = {
   id: string;
@@ -29,6 +29,8 @@ type Props = {
   wordCells: ReadonlySet<string> | null;
   /** Wrong letters moving to the rack or off the board. */
   flying: readonly FlyingLetter[];
+  /** AI letters falling from above into their cells. */
+  dealing: readonly DealtLetter[];
   disabled: boolean;
   onSelectCell: (pos: CellPos) => void;
   onPlaceTile: (tileId: string, pos: CellPos) => void;
@@ -43,6 +45,7 @@ const BOARD_Y = 8;
 const RACK_TILE = 54;
 const RACK_GAP = 10;
 const RACK_SLOT_WIDTH = RACK_SIZE * RACK_TILE + (RACK_SIZE - 1) * RACK_GAP;
+const DEAL_STAGGER_MS = 70;
 
 const rackSlotStart = (width: number): number => (width - RACK_SLOT_WIDTH) / 2;
 
@@ -75,6 +78,7 @@ const letterTileClass = 'fill-white stroke-brand dark:fill-neutral-100';
 const flyingTileClass = 'fill-rose-50 stroke-rose-400 dark:fill-rose-950';
 const flyingLetterClass =
   'pointer-events-none fill-rose-700 dark:fill-rose-200';
+const dealtLetterClass = 'pointer-events-none fill-ink dark:fill-neutral-50';
 
 const cellX = (col: number): number => BOARD_X + col * (CELL + GAP);
 const cellY = (row: number): number => BOARD_Y + row * (CELL + GAP);
@@ -163,6 +167,7 @@ export const DragBoard = ({
   correctCells,
   wordCells,
   flying,
+  dealing,
   disabled,
   onSelectCell,
   onPlaceTile,
@@ -633,6 +638,45 @@ export const DragBoard = ({
                     dur="0.7s"
                     fill="freeze"
                   />
+                </g>
+              );
+            })}
+          </g>
+        )}
+        {dealing.length > 0 && (
+          <g pointerEvents="none">
+            {dealing.map((tile) => {
+              const x = cellX(tile.to.col);
+              const y = cellY(tile.to.row);
+              const fromY = -CELL - 12;
+              const delay = tile.order * DEAL_STAGGER_MS;
+              return (
+                <g
+                  id={`dealt-${tile.id}`}
+                  key={tile.id}
+                  transform={translate(x, y)}
+                >
+                  <g
+                    ref={(node) => {
+                      node?.style.setProperty('--deal-start', `${fromY - y}px`);
+                    }}
+                    className={reducedMotion ? undefined : 'animate-ai-deal'}
+                    style={{ animationDelay: `${delay}ms` }}
+                    opacity={reducedMotion ? 1 : 0}
+                  >
+                    <text
+                      x={CELL / 2}
+                      y={CELL / 2}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={30}
+                      fontWeight={700}
+                      className={dealtLetterClass}
+                      filter="url(#tile-shadow)"
+                    >
+                      {tile.letter}
+                    </text>
+                  </g>
                 </g>
               );
             })}

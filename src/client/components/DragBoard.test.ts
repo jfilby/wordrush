@@ -50,6 +50,14 @@ describe('DragBoard motion', () => {
               toRack: true,
             },
           ],
+          dealing: [
+            {
+              id: 'ai-1:2',
+              letter: 'E',
+              to: { row: 1, col: 2 },
+              order: 0,
+            },
+          ],
           disabled: true,
           onSelectCell: noop,
           onPlaceTile: noop,
@@ -61,6 +69,10 @@ describe('DragBoard motion', () => {
 
     expect(container.querySelector('animate')).toBeNull();
     expect(container.querySelector('animateTransform')).toBeNull();
+    expect(container.querySelector('.animate-ai-deal')).toBeNull();
+    expect(
+      container.querySelector('[id="dealt-ai-1:2"]')?.getAttribute('transform')
+    ).toContain('translate(148,76)');
     await act(async () => root.unmount());
   });
 });

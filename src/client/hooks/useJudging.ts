@@ -9,6 +9,7 @@ import type { CellPos } from '../../shared/crossword';
 import { EMPTY, cellKey } from '../../shared/crossword';
 
 const WRONG_MS = 700;
+const DEAL_MS = 900;
 const CORRECT_MS = 650;
 const WORD_MS = 500;
 
@@ -43,6 +44,14 @@ export type FlyingLetter = {
   toRack: boolean;
 };
 
+/** An AI letter falling from above the grid into its cell. */
+export type DealtLetter = {
+  id: string;
+  letter: string;
+  to: CellPos;
+  order: number;
+};
+
 /** One beat of the judging animation, already resolved to display values. */
 export type JudgingFrame = {
   durationMs: number;
@@ -53,6 +62,7 @@ export type JudgingFrame = {
   correct: ReadonlySet<string>;
   word: ReadonlySet<string> | null;
   flying: readonly FlyingLetter[];
+  dealing: readonly DealtLetter[];
 };
 
 const keys = (cells: readonly CellPos[]): Set<string> =>
@@ -66,22 +76,29 @@ const clearCells = (
   for (const cell of cells) {
     const line = rows[cell.row];
     if (line === undefined) continue;
-    rows[cell.row] =
-      line.slice(0, cell.col) + EMPTY + line.slice(cell.col + 1);
+    rows[cell.row] = line.slice(0, cell.col) + EMPTY + line.slice(cell.col + 1);
   }
   return rows;
 };
 
-const flyers = (
-  wrong: Judgement['wrong'],
-  toRack: boolean
-): FlyingLetter[] =>
+const flyers = (wrong: Judgement['wrong'], toRack: boolean): FlyingLetter[] =>
   wrong.map((item, order) => ({
     id: item.id,
     letter: item.letter,
     from: item.pos,
     order,
     toRack,
+  }));
+
+const dealtLetters = (
+  cells: readonly CellPos[],
+  letters: readonly string[]
+): DealtLetter[] =>
+  cells.map((pos, order) => ({
+    id: `ai-${cellKey(pos)}`,
+    letter: letters[pos.row]?.[pos.col] ?? '',
+    to: pos,
+    order,
   }));
 
 /**
@@ -121,6 +138,7 @@ export const buildJudgingFrames = ({
       correct: noGlow,
       word: null,
       flying: flyers(human.wrong, true),
+      dealing: [],
     });
   }
   if (human.correct.length > 0 || human.words.length > 0) {
@@ -134,6 +152,7 @@ export const buildJudgingFrames = ({
       correct: keys(human.correct),
       word: null,
       flying: [],
+      dealing: [],
     });
     for (const word of human.words) {
       humanScore += word.points;
@@ -146,6 +165,7 @@ export const buildJudgingFrames = ({
         correct: keys(human.correct),
         word: keys(word.cells),
         flying: [],
+        dealing: [],
       });
     }
   }
@@ -161,6 +181,20 @@ export const buildJudgingFrames = ({
       correct: noGlow,
       word: null,
       flying: flyers(ai.wrong, false),
+      dealing: [],
+    });
+  }
+  if (ai.correct.length > 0) {
+    frames.push({
+      durationMs: DEAL_MS,
+      letters: board,
+      rack: rackAfter,
+      score: response.score,
+      opponentScore: aiScore,
+      correct: noGlow,
+      word: null,
+      flying: [],
+      dealing: dealtLetters(ai.correct, finalBoard),
     });
   }
   if (ai.correct.length > 0 || ai.words.length > 0) {
@@ -174,6 +208,7 @@ export const buildJudgingFrames = ({
       correct: keys(ai.correct),
       word: null,
       flying: [],
+      dealing: [],
     });
     for (const word of ai.words) {
       aiScore += word.points;
@@ -186,6 +221,7 @@ export const buildJudgingFrames = ({
         correct: keys(ai.correct),
         word: keys(word.cells),
         flying: [],
+        dealing: [],
       });
     }
   }

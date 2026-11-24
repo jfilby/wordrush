@@ -7,6 +7,7 @@ type Props = {
   elapsedMs: number;
   turn: number;
   isJudging: boolean;
+  isDealing: boolean;
   isEndingTurn: boolean;
   completed: boolean;
 };
@@ -90,6 +91,7 @@ export const RacePanel = ({
   elapsedMs,
   turn,
   isJudging,
+  isDealing,
   isEndingTurn,
   completed,
 }: Props) => {
@@ -102,11 +104,13 @@ export const RacePanel = ({
         : `${opponentName} leads by ${Math.abs(difference)}`;
   const status = completed
     ? 'Puzzle solved'
-    : isJudging
-      ? 'Judging your turn…'
-      : isEndingTurn
-        ? 'Opponent is moving…'
-        : 'Your move';
+    : isDealing
+      ? 'AI is dealing…'
+      : isJudging
+        ? 'Judging your turn…'
+        : isEndingTurn
+          ? 'Opponent is moving…'
+          : 'Your move';
 
   return (
     <section

@@ -50,6 +50,7 @@ describe('ui smoke', () => {
         elapsedMs: 5000,
         turn: 1,
         isJudging: false,
+        isDealing: false,
         isEndingTurn: false,
         completed: false,
       }),
@@ -74,6 +75,7 @@ describe('ui smoke', () => {
         correctCells: noCells,
         wordCells: null,
         flying: [],
+        dealing: [],
         disabled: false,
         onSelectCell: noop,
         onPlaceTile: noop,
@@ -90,6 +92,7 @@ describe('ui smoke', () => {
         correctCells: noCells,
         wordCells: null,
         flying: [],
+        dealing: [],
         disabled: false,
         onSelectCell: noop,
         onPlaceTile: noop,
@@ -124,6 +127,7 @@ describe('ui smoke', () => {
         correctCells: noCells,
         wordCells: null,
         flying: [],
+        dealing: [],
         disabled: false,
         onSelectCell: noop,
         onPlaceTile: noop,
@@ -135,6 +139,39 @@ describe('ui smoke', () => {
     expect(markup.match(new RegExp(`class="${tileClass}"`, 'g'))).toHaveLength(
       2
     );
+  });
+
+  it('deals AI letters down from above the grid', () => {
+    const markup = renderToString(
+      h(DragBoard, {
+        puzzle,
+        letters: emptyGrid(puzzle),
+        rack: [],
+        placements: {},
+        cursor: null,
+        activeCells: new Set<string>(),
+        correctCells: noCells,
+        wordCells: null,
+        flying: [],
+        dealing: [
+          {
+            id: 'ai-1:1',
+            letter: 'A',
+            to: { row: 1, col: 1 },
+            order: 0,
+          },
+        ],
+        disabled: true,
+        onSelectCell: noop,
+        onPlaceTile: noop,
+        onMoveTile: noop,
+        onReturnTile: noop,
+      })
+    );
+    expect(markup).toContain('id="dealt-ai-1:1"');
+    expect(markup).toContain('class="animate-ai-deal"');
+    expect(markup).toContain('transform="translate(80,76)');
+    expect(markup).not.toContain('<animateTransform');
   });
 
   it('lands reclaimed letters in the next fixed rack slot', () => {
@@ -160,6 +197,7 @@ describe('ui smoke', () => {
             toRack: true,
           },
         ],
+        dealing: [],
         disabled: true,
         onSelectCell: noop,
         onPlaceTile: noop,
