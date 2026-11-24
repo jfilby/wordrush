@@ -6,10 +6,12 @@ import type { CellPos } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
 import { DIFFICULTY_LABELS } from '../shared/difficulty';
 import { ClueBar, ClueLists } from './components/Clues';
-import { ErrorBoundary } from './components/ErrorBoundary';
 import { DragBoard } from './components/DragBoard';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { GameHeader } from './components/GameHeader';
 import { Leaderboard } from './components/Leaderboard';
-import { Alert, Button, Card } from './components/ui';
+import { RacePanel } from './components/RacePanel';
+import { Alert, BrandMark, Button, Card } from './components/ui';
 import { useGame } from './hooks/useGame';
 import { formatTime } from './lib/format';
 
@@ -38,9 +40,21 @@ export const App = () => {
 
   if (game.status === 'loading') {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-neutral-50 text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
-        <span className="size-6 animate-spin rounded-full border-2 border-brand/25 border-t-brand" />
-        Loading the crossword…
+      <div
+        className={
+          'flex min-h-screen flex-col items-center justify-center gap-4 ' +
+          'bg-neutral-50 px-6 text-center dark:bg-neutral-950'
+        }
+      >
+        <BrandMark className="animate-pulse" />
+        <div>
+          <p className="font-bold text-ink dark:text-neutral-100">
+            Setting up your crossword…
+          </p>
+          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+            Racking up your letters.
+          </p>
+        </div>
       </div>
     );
   }
@@ -49,12 +63,25 @@ export const App = () => {
     return (
       <div
         role="alert"
-        className="flex min-h-screen items-center justify-center bg-neutral-50 p-6 dark:bg-neutral-950"
+        className={
+          'flex min-h-screen items-center justify-center bg-neutral-50 ' +
+          'p-6 dark:bg-neutral-950'
+        }
       >
-        <div className="max-w-sm rounded-card border border-red-200 bg-red-50 p-5 text-center text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
-          <p className="font-bold">Couldn&apos;t load the puzzle</p>
-          <p className="mt-1">{game.error ?? 'Something went wrong.'}</p>
-        </div>
+        <Card className="max-w-sm p-6 text-center">
+          <BrandMark className="mx-auto" />
+          <p className="mt-4 font-bold text-ink dark:text-neutral-100">
+            Couldn&apos;t load the puzzle
+          </p>
+          <p
+            className={
+              'mt-1 text-sm leading-relaxed text-neutral-500 ' +
+              'dark:text-neutral-400'
+            }
+          >
+            {game.error ?? 'Something went wrong.'}
+          </p>
+        </Card>
       </div>
     );
   }
@@ -67,75 +94,48 @@ export const App = () => {
   const opponentScore = judging?.opponentScore ?? game.opponent.score;
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+    <div
+      className={
+        'relative min-h-screen overflow-hidden bg-neutral-50 ' +
+        'text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100'
+      }
+    >
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-72
-          bg-gradient-to-b from-ink/8 to-transparent dark:from-ink/30"
+        aria-hidden="true"
+        className={
+          'pointer-events-none absolute inset-x-0 top-0 h-80 ' +
+          'bg-gradient-to-b from-ink/8 to-transparent dark:from-ink/30'
+        }
       />
-      <main className="relative mx-auto flex w-full max-w-5xl animate-rise flex-col gap-5 p-4 pb-10 sm:p-6">
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200/80 pb-2.5 dark:border-neutral-800">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-ink text-xs font-black text-white shadow-brand">
-            R
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1
-              className={
-                'truncate text-lg font-black leading-tight tracking-tight ' +
-                'text-ink sm:text-xl dark:text-neutral-100'
-              }
-            >
-              {puzzle.title}
-            </h1>
-            <p className="truncate text-[11px] leading-tight text-neutral-500 dark:text-neutral-400">
-              by {puzzle.author} · u/{game.username || 'anonymous'}
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span
-              aria-label="Difficulty"
-              className="rounded-md bg-neutral-100 px-2 py-1 text-xs font-semibold dark:bg-neutral-800"
-            >
-              {DIFFICULTY_LABELS[puzzle.difficulty]}
-            </span>
-            <span
-              aria-label="Elapsed time"
-              className={
-                'rounded-md bg-brand-tint px-2 py-1 font-mono text-sm ' +
-                'font-semibold tabular-nums text-brand-text ' +
-                'dark:bg-brand-tint-dark dark:text-brand-soft'
-              }
-            >
-              {formatTime(game.elapsedMs)}
-            </span>
-            <span
-              key={`score-${score}`}
-              aria-label="Score"
-              className={`inline-block rounded-md border border-neutral-200 px-2 py-1 font-mono text-xs font-semibold tabular-nums dark:border-neutral-800${
-                judging ? ' animate-judge-score' : ''
-              }`}
-            >
-              {score} pts
-            </span>
-            <span
-              key={`opponent-score-${opponentScore}`}
-              aria-label="Opponent score"
-              className={`inline-block rounded-md border border-brand/30
-                bg-brand-tint px-2 py-1 font-mono text-xs font-semibold
-                tabular-nums text-brand-text dark:bg-brand-tint-dark
-                dark:text-brand-soft${
-                  judging ? ' animate-judge-score' : ''
-                }`}
-            >
-              AI {opponentScore} pts
-            </span>
-            <span
-              aria-label="Turn"
-              className="rounded-md border border-neutral-200 px-2 py-1 text-xs font-semibold dark:border-neutral-800"
-            >
-              T{game.turn}
-            </span>
-          </div>
-        </header>
+      <main
+        className={
+          'relative mx-auto flex w-full max-w-6xl animate-rise flex-col ' +
+          'gap-4 p-4 pb-10 sm:gap-5 sm:p-6'
+        }
+      >
+        <GameHeader
+          title={puzzle.title}
+          author={puzzle.author}
+          username={game.username}
+          difficulty={puzzle.difficulty}
+          restarting={game.restarting}
+          canRestart={game.canRestart && judging === null}
+          onRestart={() => void game.restart()}
+        />
+
+        {game.notice && <Alert tone="error">{game.notice}</Alert>}
+
+        <RacePanel
+          username={game.username}
+          opponentName={game.opponent.username}
+          score={score}
+          opponentScore={opponentScore}
+          elapsedMs={game.elapsedMs}
+          turn={game.turn}
+          isJudging={judging !== null}
+          isEndingTurn={game.endingTurn}
+          completed={game.completion !== null}
+        />
 
         {!judging && game.completion && (
           <Alert tone="success">
@@ -145,16 +145,19 @@ export const App = () => {
           </Alert>
         )}
 
-        {game.notice && <Alert tone="error">{game.notice}</Alert>}
-
-        <div className="flex flex-col gap-6 md:flex-row md:items-start">
-          <div className="flex w-full flex-col gap-3 md:w-[min(48%,420px)]">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+          <div
+            className={
+              'mx-auto flex w-full max-w-[440px] flex-col gap-3 ' +
+              'lg:mx-0 lg:max-w-none lg:w-[min(44%,440px)]'
+            }
+          >
             <ClueBar
               entry={game.currentEntry}
               onPrevious={() => game.nextEntry(-1)}
               onNext={() => game.nextEntry(1)}
             />
-            <Card className="p-2 sm:p-3">
+            <Card className="board-surface p-3 sm:p-4">
               <DragBoard
                 puzzle={puzzle}
                 letters={letters}
@@ -179,57 +182,75 @@ export const App = () => {
               />
             </Card>
             <div className="flex flex-col gap-2.5">
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {!game.completion && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => void game.endTurn()}
-                    disabled={!game.canEndTurn}
-                  >
-                    {game.endingTurn ? 'Refilling…' : 'End turn'}
-                    <span aria-hidden="true">→</span>
-                  </Button>
-                )}
+              {!game.completion && (
                 <Button
-                  variant="quiet"
-                  onClick={() => void game.restart()}
-                  disabled={!game.canRestart}
+                  className="w-full sm:w-auto"
+                  onClick={() => void game.endTurn()}
+                  disabled={!game.canEndTurn || judging !== null}
                 >
-                  <span aria-hidden="true">↺</span>
-                  {game.restarting ? 'Restarting…' : 'Restart'}
+                  {game.endingTurn
+                    ? 'Refilling…'
+                    : rack.length === 0
+                      ? 'End turn & refill'
+                      : 'End turn'}
+                  <span aria-hidden="true">→</span>
                 </Button>
-              </div>
-              {!judging && !game.completion && game.lastTurn !== null && (
-                <p
-                  role="status"
-                  className="text-xs font-semibold text-neutral-700 dark:text-neutral-300"
-                >
-                  Last turn judged: {game.lastTurn.delta > 0 ? '+' : ''}
-                  {game.lastTurn.delta}
-                  {game.lastTurn.returned > 0 &&
-                    ` · ${game.lastTurn.returned} ${
-                      game.lastTurn.returned === 1 ? 'letter' : 'letters'
-                    } sent back`}
-                </p>
               )}
-              {!judging && game.opponent.lastMove && (
-                <p
+              {!judging && (game.lastTurn || game.opponent.lastMove) && (
+                <div
                   role="status"
-                  className="text-xs font-semibold text-neutral-700 dark:text-neutral-300"
+                  className={
+                    'rounded-lg border border-neutral-200 bg-white ' +
+                    'px-3 py-2 text-xs dark:border-neutral-800 ' +
+                    'dark:bg-neutral-900'
+                  }
                 >
-                  Opponent: {game.opponent.lastMove.placed} letters
-                  {game.opponent.lastMove.completed > 0 &&
-                    ` · ${game.opponent.lastMove.completed} words`}
-                  {' · '}
-                  {game.opponent.lastMove.delta > 0 ? '+' : ''}
-                  {game.opponent.lastMove.delta} pts
-                </p>
+                  {!game.completion && game.lastTurn && (
+                    <p className="text-neutral-600 dark:text-neutral-300">
+                      Last turn:{' '}
+                      <span
+                        className={`font-bold ${
+                          game.lastTurn.delta >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {game.lastTurn.delta > 0 ? '+' : ''}
+                        {game.lastTurn.delta}
+                      </span>
+                      {game.lastTurn.returned > 0 &&
+                        ` · ${game.lastTurn.returned} ${
+                          game.lastTurn.returned === 1 ? 'letter' : 'letters'
+                        } sent back`}
+                    </p>
+                  )}
+                  {game.opponent.lastMove && (
+                    <p className="text-neutral-600 dark:text-neutral-300">
+                      Opponent: {game.opponent.lastMove.placed} letters
+                      {game.opponent.lastMove.completed > 0 &&
+                        ` · ${game.opponent.lastMove.completed} words`}
+                      {' · '}
+                      <span className="font-bold">
+                        {game.opponent.lastMove.delta > 0 ? '+' : ''}
+                        {game.opponent.lastMove.delta} pts
+                      </span>
+                    </p>
+                  )}
+                </div>
               )}
               {!game.completion && (
-                <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                  Drag up to five letters into the grid. End your turn to draw a
-                  fresh rack — the AI moves next. Click a square again to flip
-                  direction.
+                <p
+                  className={
+                    'px-1 text-xs leading-relaxed text-neutral-500 ' +
+                    'dark:text-neutral-400'
+                  }
+                >
+                  Drag letters into empty squares, then end your turn to judge
+                  them and refill your rack.
+                  <span className="hidden sm:inline">
+                    {' '}
+                    Tap a square again to switch direction.
+                  </span>
                 </p>
               )}
             </div>

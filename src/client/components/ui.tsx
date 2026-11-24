@@ -32,10 +32,11 @@ export const Button = ({
     type="button"
     {...rest}
     className={
-      'inline-flex min-h-9 items-center justify-center gap-1.5 ' +
+      'inline-flex min-h-10 items-center justify-center gap-1.5 ' +
       'rounded-full px-4 py-2 text-sm font-semibold transition-all ' +
       'duration-150 active:scale-[0.98] disabled:cursor-not-allowed ' +
       'disabled:opacity-40 disabled:shadow-none ' +
+      'motion-reduce:transition-none ' +
       `${buttonVariants[variant]} ${className}`
     }
   >
@@ -43,14 +44,47 @@ export const Button = ({
   </button>
 );
 
+type MarkProps = {
+  className?: string;
+};
+
+export const BrandMark = ({ className = '' }: MarkProps) => (
+  <span
+    aria-hidden="true"
+    className={
+      'flex size-10 shrink-0 items-center justify-center rounded-xl ' +
+      `bg-ink text-white shadow-brand ${className}`
+    }
+  >
+    <svg className="size-6" viewBox="0 0 24 24" fill="none">
+      <rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor" />
+      <rect x="13" y="1" width="10" height="10" rx="2" fill="currentColor" />
+      <rect x="1" y="13" width="10" height="10" rx="2" fill="currentColor" />
+      <rect x="13" y="13" width="10" height="10" rx="2" fill="#f26620" />
+    </svg>
+  </span>
+);
+
 type LabelProps = {
   children: ReactNode;
   className?: string;
 };
 
-export const Eyebrow = ({ children, className = '' }: LabelProps) => (
+type EyebrowProps = LabelProps & {
+  onDark?: boolean;
+};
+
+export const Eyebrow = ({
+  children,
+  className = '',
+  onDark = false,
+}: EyebrowProps) => (
   <p
-    className={`text-[10px] font-bold uppercase tracking-[0.2em] text-brand-text ${className}`}
+    className={
+      'text-[10px] font-bold uppercase tracking-[0.2em] ' +
+      (onDark ? 'text-brand-soft' : 'text-brand-text') +
+      ` ${className}`
+    }
   >
     {children}
   </p>
@@ -58,7 +92,10 @@ export const Eyebrow = ({ children, className = '' }: LabelProps) => (
 
 export const SectionTitle = ({ children, className = '' }: LabelProps) => (
   <h2
-    className={`text-xs font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400 ${className}`}
+    className={
+      'text-xs font-bold uppercase tracking-widest text-neutral-500 ' +
+      `dark:text-neutral-400 ${className}`
+    }
   >
     {children}
   </h2>
@@ -71,7 +108,10 @@ type CardProps = {
 
 export const Card = ({ children, className = '' }: CardProps) => (
   <section
-    className={`rounded-card border border-neutral-200/80 bg-white shadow-card dark:border-neutral-800 dark:bg-neutral-900 ${className}`}
+    className={
+      'rounded-card border border-neutral-200/80 bg-white shadow-card ' +
+      `dark:border-neutral-800 dark:bg-neutral-900 ${className}`
+    }
   >
     {children}
   </section>
@@ -96,7 +136,10 @@ const alertTones: Record<AlertTone, string> = {
 export const Alert = ({ tone, children }: AlertProps) => (
   <div
     role={tone === 'error' ? 'alert' : 'status'}
-    className={`animate-rise rounded-card border px-3.5 py-2.5 text-sm font-medium ${alertTones[tone]}`}
+    className={
+      'animate-rise rounded-card border px-3.5 py-2.5 text-sm ' +
+      `font-medium ${alertTones[tone]}`
+    }
   >
     {children}
   </div>

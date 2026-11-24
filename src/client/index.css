@@ -73,6 +73,36 @@
   }
 }
 
+.race-card {
+  background:
+    radial-gradient(circle at 12% 0%, rgb(242 102 32 / 0.24), transparent 42%),
+    radial-gradient(
+      circle at 92% 100%,
+      rgb(255 157 84 / 0.12),
+      transparent 38%
+    ),
+    var(--color-ink);
+}
+
+.board-surface {
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    rgb(16 41 77 / 0.07) 1px,
+    transparent 0
+  );
+  background-size: 16px 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .board-surface {
+    background-image: radial-gradient(
+      circle at 1px 1px,
+      rgb(255 255 255 / 0.06) 1px,
+      transparent 0
+    );
+  }
+}
+
 @layer base {
   :focus-visible {
     outline: 2px solid var(--color-brand);
@@ -81,5 +111,29 @@
 
   html {
     -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-width: 280px;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: var(--color-brand);
+    color: var(--color-ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }

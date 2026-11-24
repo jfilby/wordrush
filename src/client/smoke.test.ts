@@ -5,8 +5,17 @@ import { buildCrossword, emptyGrid } from '../shared/crossword';
 import { testPuzzleSpec } from './testPuzzle';
 import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
+import { GameHeader } from './components/GameHeader';
 import { Leaderboard } from './components/Leaderboard';
-import { Alert, Button, Card, Eyebrow, SectionTitle } from './components/ui';
+import { RacePanel } from './components/RacePanel';
+import {
+  Alert,
+  BrandMark,
+  Button,
+  Card,
+  Eyebrow,
+  SectionTitle,
+} from './components/ui';
 
 const puzzle = buildCrossword(testPuzzleSpec);
 
@@ -18,9 +27,30 @@ describe('ui smoke', () => {
     const trees = [
       h(Button, null, 'Submit'),
       h(Card, null, 'card'),
+      h(BrandMark, null),
       h(Eyebrow, null, 'label'),
       h(SectionTitle, null, 'title'),
       h(Alert, { tone: 'success', children: 'solved' }),
+      h(GameHeader, {
+        title: 'Test puzzle',
+        author: 'Tester',
+        username: 'tester',
+        difficulty: 'easy',
+        restarting: false,
+        canRestart: true,
+        onRestart: noop,
+      }),
+      h(RacePanel, {
+        username: 'tester',
+        opponentName: 'WordRush AI',
+        score: 0,
+        opponentScore: 0,
+        elapsedMs: 5000,
+        turn: 1,
+        isJudging: false,
+        isEndingTurn: false,
+        completed: false,
+      }),
       h(ClueBar, {
         entry: puzzle.entries[0] ?? null,
         onPrevious: noop,
@@ -68,5 +98,32 @@ describe('ui smoke', () => {
     for (const tree of trees) {
       expect(renderToString(tree)).toContain('<');
     }
+  });
+
+  it('keeps board and rack tile classes identical for dragging', () => {
+    const letters = emptyGrid(puzzle);
+    letters[1] = '.A...';
+    const markup = renderToString(
+      h(DragBoard, {
+        puzzle,
+        letters,
+        rack: [{ id: 'r2', letter: 'B' }],
+        placements: { '1:1': 'r1' },
+        cursor: null,
+        activeCells: new Set<string>(),
+        correctCells: noCells,
+        wordCells: null,
+        flying: [],
+        disabled: false,
+        onSelectCell: noop,
+        onPlaceTile: noop,
+        onMoveTile: noop,
+        onReturnTile: noop,
+      })
+    );
+    const tileClass = 'fill-white stroke-brand dark:fill-neutral-100';
+    expect(markup.match(new RegExp(`class="${tileClass}"`, 'g'))).toHaveLength(
+      2
+    );
   });
 });

@@ -2,7 +2,7 @@ import { DraggableRenderer, translate, type Draggable } from 'dragology';
 import { useMemo, useRef } from 'react';
 import type { RackTile } from '../../shared/api';
 import type { CellPos, PuzzleView } from '../../shared/crossword';
-import { BLOCK, EMPTY, cellKey } from '../../shared/crossword';
+import { BLOCK, EMPTY, RACK_SIZE, cellKey } from '../../shared/crossword';
 import type { Cursor } from '../hooks/useGame';
 import type { FlyingLetter } from '../hooks/useJudging';
 
@@ -42,6 +42,31 @@ const BOARD_X = 12;
 const BOARD_Y = 8;
 const RACK_TILE = 54;
 const RACK_GAP = 10;
+
+const blockCellClass =
+  'fill-neutral-800 stroke-neutral-300 ' +
+  'dark:fill-neutral-900 dark:stroke-neutral-700';
+const openCellClass =
+  'fill-white stroke-neutral-300 transition-colors ' +
+  'dark:fill-neutral-900 dark:stroke-neutral-700';
+const judgeCellClass =
+  'animate-judge-cell fill-none stroke-emerald-500 ' +
+  'dark:stroke-emerald-400';
+const judgeWordClass =
+  'animate-judge-word fill-none stroke-emerald-500 ' +
+  'dark:stroke-emerald-400';
+const cellNumberClass =
+  'pointer-events-none fill-neutral-600 dark:fill-neutral-300';
+const rackTrayClass =
+  'fill-neutral-100 stroke-neutral-200/80 ' +
+  'dark:fill-neutral-800 dark:stroke-neutral-700';
+const rackSlotClass =
+  'fill-white/60 stroke-neutral-300/80 ' +
+  'dark:fill-neutral-900/60 dark:stroke-neutral-700';
+const letterTileClass = 'fill-white stroke-brand dark:fill-neutral-100';
+const flyingTileClass = 'fill-rose-50 stroke-rose-400 dark:fill-rose-950';
+const flyingLetterClass =
+  'pointer-events-none fill-rose-700 dark:fill-rose-200';
 
 const cellX = (col: number): number => BOARD_X + col * (CELL + GAP);
 const cellY = (row: number): number => BOARD_Y + row * (CELL + GAP);
@@ -162,13 +187,29 @@ export const DragBoard = ({
       wordCellsList.length > 0 ? wordRect(wordCellsList) : null;
     const Board: Draggable<BoardState> = ({ state: view, d, draggedId }) => {
       const rackTiles = view.tiles.filter((tile) => tile.row < 0);
-      const rackWidth =
-        rackTiles.length * RACK_TILE +
-        Math.max(0, rackTiles.length - 1) * RACK_GAP;
-      const rackStartX = (baseWidth - rackWidth) / 2;
+      const slotWidth = RACK_SIZE * RACK_TILE + (RACK_SIZE - 1) * RACK_GAP;
+      const rackSlotStartX = (baseWidth - slotWidth) / 2;
+      const rackOffset = Math.floor((RACK_SIZE - rackTiles.length) / 2);
 
       return (
         <g>
+          <defs>
+            <filter
+              id="tile-shadow"
+              x="-30%"
+              y="-30%"
+              width="160%"
+              height="180%"
+            >
+              <feDropShadow
+                dx="0"
+                dy="3"
+                stdDeviation="2.5"
+                floodColor="#10294d"
+                floodOpacity="0.2"
+              />
+            </filter>
+          </defs>
           <g id="board">
             {puzzle.cells.map((cell) => {
               const x = cellX(cell.col);
@@ -188,10 +229,14 @@ export const DragBoard = ({
                     rx={8}
                     className={
                       cell.block
-                        ? 'fill-neutral-800 stroke-neutral-300 dark:fill-neutral-900 dark:stroke-neutral-700'
-                        : 'fill-white stroke-neutral-300 dark:fill-neutral-900 dark:stroke-neutral-700'
+                        ? blockCellClass
+                        : `${openCellClass} ${
+                            disabled
+                              ? ''
+                              : 'cursor-pointer hover:stroke-brand/60'
+                          }`
                     }
-                    strokeWidth={1}
+                    strokeWidth={1.25}
                     dragologyZIndex={-1}
                     onClick={
                       disabled || cell.block
@@ -229,7 +274,7 @@ export const DragBoard = ({
                           width={CELL}
                           height={CELL}
                           rx={10}
-                          className="animate-judge-cell fill-none stroke-emerald-500 dark:stroke-emerald-400"
+                          className={judgeCellClass}
                           strokeWidth={3}
                           pointerEvents="none"
                         />
@@ -242,7 +287,7 @@ export const DragBoard = ({
                       y={y + 14}
                       fontSize={10}
                       fontWeight={700}
-                      className="pointer-events-none fill-neutral-600 dark:fill-neutral-300"
+                      className={cellNumberClass}
                     >
                       {cell.number}
                     </text>
@@ -257,7 +302,7 @@ export const DragBoard = ({
                 width={wordBounds.width}
                 height={wordBounds.height}
                 rx={12}
-                className="animate-judge-word fill-none stroke-emerald-500 dark:stroke-emerald-400"
+                className={judgeWordClass}
                 strokeWidth={3}
                 pointerEvents="none"
               />
@@ -267,8 +312,9 @@ export const DragBoard = ({
           {view.tiles
             .filter((tile) => tile.row >= 0)
             .map((tile) => {
-              //Committed tiles use board-* ids; only this turn's are movable.
-              const movable = !disabled && !tile.id.startsWith('board-');
+              // Committed tiles use board-* ids; only this turn's move.
+              const placedThisTurn = !tile.id.startsWith('board-');
+              const movable = !disabled && placedThisTurn;
               return (
                 <g
                   id={tile.id}
@@ -301,9 +347,10 @@ export const DragBoard = ({
                     width={CELL}
                     height={CELL}
                     rx={12}
-                    className="fill-brand-tint stroke-brand dark:fill-brand-tint-dark"
+                    className={letterTileClass}
                     strokeWidth={2}
-                    opacity={0}
+                    opacity={placedThisTurn ? 1 : 0}
+                    filter={placedThisTurn ? 'url(#tile-shadow)' : undefined}
                   />
                   <text
                     x={CELL / 2}
@@ -312,7 +359,11 @@ export const DragBoard = ({
                     dominantBaseline="central"
                     fontSize={30}
                     fontWeight={700}
-                    className="pointer-events-none fill-ink dark:fill-neutral-50"
+                    className={`pointer-events-none ${
+                      placedThisTurn
+                        ? 'fill-ink'
+                        : 'fill-neutral-800 dark:fill-neutral-50'
+                    }`}
                   >
                     {tile.letter}
                   </text>
@@ -326,13 +377,29 @@ export const DragBoard = ({
               y={rackY - 8}
               width={baseWidth}
               height={RACK_TILE + 16}
-              fill="#000000"
-              opacity={0}
+              rx={16}
+              className={rackTrayClass}
+              strokeWidth={1}
               pointerEvents="none"
             />
+            {Array.from({ length: RACK_SIZE }, (_, index) => (
+              <rect
+                id={`rack-slot-${index}`}
+                x={rackSlotStartX + index * (RACK_TILE + RACK_GAP)}
+                y={rackY}
+                width={RACK_TILE}
+                height={RACK_TILE}
+                rx={12}
+                className={rackSlotClass}
+                strokeWidth={1}
+                strokeDasharray="3 3"
+                pointerEvents="none"
+              />
+            ))}
             {rackTiles.map((tile) => {
               const index = rackTiles.findIndex((item) => item.id === tile.id);
-              const x = rackStartX + index * (RACK_TILE + RACK_GAP);
+              const x =
+                rackSlotStartX + (rackOffset + index) * (RACK_TILE + RACK_GAP);
               return (
                 <g
                   id={tile.id}
@@ -342,8 +409,8 @@ export const DragBoard = ({
                     disabled
                       ? undefined
                       : () => {
-                          // Freeze the open squares once per drag. Rebuilding
-                          // from preview states makes targets appear and vanish.
+                          // Freeze open squares once per drag. Rebuilding
+                          // from previews makes targets appear and vanish.
                           let cells = dragCells.current;
                           if (!cells || cells.tileId !== tile.id) {
                             cells = {
@@ -382,8 +449,10 @@ export const DragBoard = ({
                     width={RACK_TILE}
                     height={RACK_TILE}
                     rx={12}
-                    className="fill-brand-tint stroke-brand dark:fill-brand-tint-dark"
+                    className={letterTileClass}
                     strokeWidth={2}
+                    opacity={disabled ? 0.65 : 1}
+                    filter="url(#tile-shadow)"
                   />
                   <text
                     x={RACK_TILE / 2}
@@ -392,7 +461,7 @@ export const DragBoard = ({
                     dominantBaseline="central"
                     fontSize={26}
                     fontWeight={700}
-                    className="pointer-events-none fill-ink dark:fill-neutral-50"
+                    className="pointer-events-none fill-ink"
                   >
                     {tile.letter}
                   </text>
@@ -411,7 +480,8 @@ export const DragBoard = ({
             className="fill-ink dark:fill-brand-soft"
             opacity={rackTiles.length > 0 ? 1 : 0}
           >
-            DRAG A LETTER ONTO THE BOARD
+            YOUR LETTERS · {rackTiles.length}{' '}
+            {rackTiles.length === 1 ? 'LETTER LEFT' : 'LETTERS LEFT'}
           </text>
           <text
             x={baseWidth / 2}
@@ -480,7 +550,9 @@ export const DragBoard = ({
               ? puzzle.cells[pos.row * puzzle.size + pos.col]
               : undefined;
             const open =
-              pos !== null && cell !== undefined && !cell.block &&
+              pos !== null &&
+              cell !== undefined &&
+              !cell.block &&
               letters[pos.row]?.[pos.col] === EMPTY;
             if (open && pos) {
               if (tile.row >= 0) onMoveTile(id, pos);
@@ -499,8 +571,7 @@ export const DragBoard = ({
               const x = cellX(tile.from.col);
               const y = cellY(tile.from.row);
               const width =
-                flying.length * RACK_TILE +
-                (flying.length - 1) * RACK_GAP;
+                flying.length * RACK_TILE + (flying.length - 1) * RACK_GAP;
               const start = (baseWidth - width) / 2;
               const toX = tile.toRack
                 ? start + tile.order * (RACK_TILE + RACK_GAP)
@@ -513,8 +584,9 @@ export const DragBoard = ({
                     width={size}
                     height={size}
                     rx={12}
-                    className="fill-brand-tint stroke-brand dark:fill-brand-tint-dark"
+                    className={flyingTileClass}
                     strokeWidth={2}
+                    filter="url(#tile-shadow)"
                   />
                   <text
                     x={size / 2}
@@ -523,7 +595,7 @@ export const DragBoard = ({
                     dominantBaseline="central"
                     fontSize={size / 2}
                     fontWeight={700}
-                    className="pointer-events-none fill-ink dark:fill-neutral-50"
+                    className={flyingLetterClass}
                   >
                     {tile.letter}
                   </text>

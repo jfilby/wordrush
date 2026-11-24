@@ -21,6 +21,7 @@ The palette is sampled from the WordRush logo: navy and orange.
 - `animate-judge-cell` / `animate-judge-word` — pulsing green judging glows.
 - `animate-judge-score` — small pop when a score changes during judging.
 - Global `:focus-visible` outline and transparent tap highlight.
+- Reduced-motion fallback for animations and transitions.
 
 Dark mode remains OS-driven via Tailwind's `dark:` variants.
 
@@ -30,6 +31,7 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
 
 - `Button` — `primary`, `secondary`, `quiet` variants. Pill shape, disabled
   and active states, no hover effect while disabled.
+- `BrandMark` — compact crossword-grid logo used across all entrypoints.
 - `Card` — bordered, elevated surface section.
 - `Eyebrow` — small uppercase brand label.
 - `SectionTitle` — small uppercase neutral heading.
@@ -37,18 +39,22 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
 
 ## Components
 
-- `game.tsx` — stat chips in header, gradient wash, brand mark, animated
-  entrance, shared buttons/alerts, board framed in a `Card`.
-- `Clues.tsx` — tinted clue bar with rounded arrow controls and a number
-  badge; clue lists sit in a `Card` with brand-dotted group headings.
-- `Leaderboard.tsx` — `Card` surface, rank badges, "you" tag, dashed
+- `GameHeader.tsx` — brand mark, puzzle metadata, difficulty chip and restart.
+- `RacePanel.tsx` — navy scoreboard with both players, elapsed time, turn,
+  lead status and a live turn indicator.
+- `game.tsx` — gradient wash, animated entrance, shared buttons/alerts and a
+  responsive board-first layout.
+- `Clues.tsx` — tinted clue bar with direction and answer length, rounded
+  arrow controls and a number badge; clue lists use clear active rows.
+- `Leaderboard.tsx` — `Card` surface, rank badges, "you" tag and dashed
   empty state.
-- `DragBoard.tsx` — brand-tinted highlights, larger radii and clearer clue
-  numbers. The DOM structure is intentionally identical to the original:
-  dragology is sensitive to extra elements and props on draggables, so only
-  visual attribute values are changed here.
-- `splash.tsx` — compact hero with brand mark, accent headline and the
-  shared primary button. Kept light for the inline feed view.
+- `DragBoard.tsx` — raised letter tiles, five rack slots, stronger selection
+  and red reclaimed-letter animation. Draggable groups and IDs stay stable;
+  decorative definitions and slots are non-draggable. Board and rack tiles
+  share one class definition because dragology animates `className` while a
+  tile floats between them.
+- `splash.tsx` — compact navy hero with the brand mark and primary button.
+  Kept light for the inline feed view.
 
 ## Regression tests
 

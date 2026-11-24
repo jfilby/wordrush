@@ -30,6 +30,7 @@ vi.mock('./hooks/useGame', () => ({
       lastMove: null,
     },
     notice: null,
+    judging: null,
     submitting: false,
     endingTurn: false,
     restarting: false,
@@ -58,5 +59,11 @@ describe('App', () => {
     });
     expect(document.body.textContent).toContain(puzzle.title);
     expect(document.body.textContent).toContain('Easy solves');
+    expect(document.querySelector('[aria-label="Race status"]')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('Crossword grid');
+    expect(document.querySelector('[aria-label="Grid progress"]')).toBeNull();
+    expect(
+      document.querySelector('[aria-label="Restart puzzle"]')
+    ).toHaveProperty('disabled', false);
   });
 });
