@@ -43,7 +43,7 @@ type State = {
   turn: number;
   score: number;
   /** Points earned and letters reclaimed by the last turn, if any. */
-  lastTurn: { delta: number; returned: number } | null;
+  lastTurn: { delta: number; returned: number; swapped: number } | null;
   cursor: Cursor | null;
   startedAt: number;
   username: string;
@@ -434,6 +434,31 @@ export const useGame = () => {
     [index]
   );
 
+  const applyTurn = useCallback((data: EndTurnResponse, swapped: number) => {
+    setJudgingInput({
+      response: data,
+      before: {
+        letters: lettersRef.current,
+        rack: rackRef.current,
+        score: scoreRef.current,
+        opponentScore: opponentScoreRef.current,
+      },
+    });
+    savedRef.current = `${data.letters.join('/')}|${rackSnapshot(data.rack)}`;
+    setState((prev) => ({
+      ...prev,
+      letters: data.letters,
+      rack: data.rack,
+      // Every surviving letter is now committed, so no tile is movable.
+      placements: {},
+      turn: data.turn,
+      score: data.score,
+      lastTurn: { delta: data.delta, returned: data.returned, swapped },
+      opponent: data.opponent,
+      endingTurn: false,
+    }));
+  }, []);
+
   const endTurn = useCallback(async () => {
     if (
       !state.puzzle ||
@@ -459,30 +484,7 @@ export const useGame = () => {
       const data: EndTurnResponse | ErrorResponse = await response.json();
       if (epoch !== epochRef.current) return;
       if (data.type === 'turn') {
-        setJudgingInput({
-          response: data,
-          before: {
-            letters: lettersRef.current,
-            rack: rackRef.current,
-            score: scoreRef.current,
-            opponentScore: opponentScoreRef.current,
-          },
-        });
-        savedRef.current = `${data.letters.join('/')}|${rackSnapshot(
-          data.rack
-        )}`;
-        setState((prev) => ({
-          ...prev,
-          letters: data.letters,
-          rack: data.rack,
-          // Every surviving letter is now committed, so no tile is movable.
-          placements: {},
-          turn: data.turn,
-          score: data.score,
-          lastTurn: { delta: data.delta, returned: data.returned },
-          opponent: data.opponent,
-          endingTurn: false,
-        }));
+        applyTurn(data, 0);
       } else {
         setState((prev) => ({
           ...prev,
@@ -505,7 +507,70 @@ export const useGame = () => {
     state.endingTurn,
     state.restarting,
     state.switchingDifficulty,
+    applyTurn,
   ]);
+
+  const swapTurn = useCallback(
+    async (swapIds: readonly string[]): Promise<boolean> => {
+      if (
+        !state.puzzle ||
+        state.completion ||
+        state.endingTurn ||
+        state.restarting ||
+        state.switchingDifficulty ||
+        state.submitting ||
+        judging !== null ||
+        swapIds.length === 0
+      ) {
+        return false;
+      }
+      setState((prev) => ({ ...prev, endingTurn: true, notice: null }));
+      const epoch = epochRef.current;
+      try {
+        const response = await fetch('/api/game/swap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            letters: lettersRef.current,
+            rack: rackRef.current,
+            swapIds,
+            difficulty: state.puzzle.difficulty,
+          }),
+        });
+        const data: EndTurnResponse | ErrorResponse = await response.json();
+        if (epoch !== epochRef.current) return false;
+        if (data.type === 'turn') {
+          applyTurn(data, swapIds.length);
+          return true;
+        }
+        setState((prev) => ({
+          ...prev,
+          endingTurn: false,
+          notice: data.message,
+        }));
+        return false;
+      } catch (error) {
+        if (epoch !== epochRef.current) return false;
+        console.error('Failed to swap letters', error);
+        setState((prev) => ({
+          ...prev,
+          endingTurn: false,
+          notice: 'Could not swap letters. Try again.',
+        }));
+        return false;
+      }
+    },
+    [
+      state.puzzle,
+      state.completion,
+      state.endingTurn,
+      state.restarting,
+      state.switchingDifficulty,
+      state.submitting,
+      judging,
+      applyTurn,
+    ]
+  );
 
   const restart = useCallback(async () => {
     if (
@@ -762,6 +827,15 @@ export const useGame = () => {
       !state.submitting &&
       !state.endingTurn &&
       !state.switchingDifficulty,
+    canSwap:
+      state.status === 'ready' &&
+      !state.completion &&
+      !state.submitting &&
+      !state.endingTurn &&
+      !state.restarting &&
+      !state.switchingDifficulty &&
+      judging === null &&
+      state.rack.length > 0,
     canSwitchDifficulty:
       state.status === 'ready' &&
       !state.switchingDifficulty &&
@@ -777,6 +851,7 @@ export const useGame = () => {
     moveTile,
     returnTile,
     endTurn,
+    swapTurn,
     restart,
     selectDifficulty,
   };

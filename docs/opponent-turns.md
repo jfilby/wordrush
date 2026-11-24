@@ -19,11 +19,12 @@ The committed grid lives in a shared Redis hash:
 
 Both players draw their starting rack and every refill from this one pool, so
 the number of tiles in play can never exceed the number of empty squares. A
-wrong letter goes back to the player who placed it. A square that already has
-a letter is locked: tiles can only be dropped on empty squares, and the server
-ignores any attempt to replace a filled one. A tile dropped this turn can be
-dragged to another empty square or back to the rack before the turn ends;
-committed letters cannot.
+player may also swap unplaced rack tiles: the selected letters return to the
+pool after replacements are drawn. A wrong letter goes back to the player who
+placed it. A square that already has a letter is locked: tiles can only be
+dropped on empty squares, and the server ignores any attempt to replace a
+filled one. A tile dropped this turn can be dragged to another empty square or
+back to the rack before the turn ends; committed letters cannot.
 
 Each attempt keeps its own rack, misses, score, and turn count. A player is
 scored only on letters they placed and words they completed, so both scores
@@ -43,9 +44,11 @@ and cleared when a turn is judged.
 
 ## Turn flow
 
-1. The client sends its working grid and rack to `POST /api/game/turn`.
-2. `endTurn` attributes changed cells to the human, reclaims wrong letters,
-   and credits any newly finished words.
+1. The client sends its working grid and rack to `POST /api/game/turn`, or adds
+   selected rack ids and uses `POST /api/game/swap`.
+2. `endTurn` validates the rack, exchanges any selected tiles, attributes
+   changed cells to the human, reclaims wrong letters, and credits any newly
+   finished words.
 3. The AI takes its turn on the updated board, even when that move completes
    it, so both sides have taken their final turn.
 4. The final board, both summaries, and per-cell judgement detail return in

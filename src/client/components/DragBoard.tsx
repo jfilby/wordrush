@@ -31,6 +31,9 @@ type Props = {
   flying: readonly FlyingLetter[];
   /** AI letters falling from above into their cells. */
   dealing: readonly DealtLetter[];
+  swapMode?: boolean;
+  selectedTiles?: ReadonlySet<string>;
+  onToggleTile?: (tileId: string) => void;
   disabled: boolean;
   onSelectCell: (pos: CellPos) => void;
   onPlaceTile: (tileId: string, pos: CellPos) => void;
@@ -168,6 +171,9 @@ export const DragBoard = ({
   wordCells,
   flying,
   dealing,
+  swapMode = false,
+  selectedTiles,
+  onToggleTile,
   disabled,
   onSelectCell,
   onPlaceTile,
@@ -260,7 +266,7 @@ export const DragBoard = ({
                     strokeWidth={1.25}
                     dragologyZIndex={-1}
                     onClick={
-                      disabled || cell.block
+                      disabled || swapMode || cell.block
                         ? undefined
                         : () => onSelectCell({ row: cell.row, col: cell.col })
                     }
@@ -335,7 +341,7 @@ export const DragBoard = ({
             .map((tile) => {
               // Committed tiles use board-* ids; only this turn's move.
               const placedThisTurn = !tile.id.startsWith('board-');
-              const movable = !disabled && placedThisTurn;
+              const movable = !disabled && !swapMode && placedThisTurn;
               return (
                 <g
                   id={tile.id}
@@ -420,13 +426,36 @@ export const DragBoard = ({
             {rackTiles.map((tile) => {
               const index = rackTiles.findIndex((item) => item.id === tile.id);
               const x = rackTileX(baseWidth, rackTiles.length, index);
+              const selected = swapMode && selectedTiles?.has(tile.id) === true;
               return (
                 <g
                   id={tile.id}
                   transform={translate(x, rackY)}
+                  role={swapMode && !disabled ? 'button' : undefined}
+                  tabIndex={swapMode && !disabled ? 0 : undefined}
+                  aria-label={
+                    swapMode ? `Swap letter ${tile.letter}` : undefined
+                  }
+                  aria-pressed={swapMode ? selected : undefined}
                   dragologyZIndex={draggedId === tile.id ? '/1' : 2}
+                  onClick={
+                    swapMode && !disabled
+                      ? () => onToggleTile?.(tile.id)
+                      : undefined
+                  }
+                  onKeyDown={
+                    swapMode && !disabled
+                      ? (event) => {
+                          if (event.key !== 'Enter' && event.key !== ' ') {
+                            return;
+                          }
+                          event.preventDefault();
+                          onToggleTile?.(tile.id);
+                        }
+                      : undefined
+                  }
                   dragologyOnDrag={
-                    disabled
+                    disabled || swapMode
                       ? undefined
                       : () => {
                           // Freeze open squares once per drag. Rebuilding
@@ -469,8 +498,12 @@ export const DragBoard = ({
                     width={RACK_TILE}
                     height={RACK_TILE}
                     rx={12}
-                    className={letterTileClass}
-                    strokeWidth={2}
+                    className={
+                      selected
+                        ? 'fill-brand stroke-ink dark:fill-brand'
+                        : letterTileClass
+                    }
+                    strokeWidth={selected ? 3 : 2}
                     opacity={disabled ? 0.65 : 1}
                     filter="url(#tile-shadow)"
                   />
@@ -500,8 +533,11 @@ export const DragBoard = ({
             className="fill-ink dark:fill-brand-soft"
             opacity={rackTiles.length > 0 ? 1 : 0}
           >
-            YOUR LETTERS · {rackTiles.length}{' '}
-            {rackTiles.length === 1 ? 'LETTER LEFT' : 'LETTERS LEFT'}
+            {swapMode
+              ? `TAP LETTERS TO SWAP · ${selectedTiles?.size ?? 0} SELECTED`
+              : `YOUR LETTERS · ${rackTiles.length} ${
+                  rackTiles.length === 1 ? 'LETTER LEFT' : 'LETTERS LEFT'
+                }`}
           </text>
           <text
             x={baseWidth / 2}
@@ -526,6 +562,9 @@ export const DragBoard = ({
     correctCells,
     wordCells,
     disabled,
+    swapMode,
+    selectedTiles,
+    onToggleTile,
     onSelectCell,
     baseWidth,
     rackY,
@@ -537,8 +576,12 @@ export const DragBoard = ({
         ref={svg}
         viewBox={`0 0 ${baseWidth} ${baseHeight}`}
         className="w-full touch-none select-none overflow-visible"
-        role="img"
-        aria-label="Crossword board and letter rack"
+        role={swapMode ? 'group' : 'img'}
+        aria-label={
+          swapMode
+            ? 'Crossword board and letter rack. Select letters to swap.'
+            : 'Crossword board and letter rack'
+        }
         onPointerDownCapture={(event) => {
           const id =
             event.target instanceof Element

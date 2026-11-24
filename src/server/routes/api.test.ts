@@ -499,6 +499,71 @@ describe('game API', () => {
     expect(reloaded.rack).toEqual(ended.rack);
   });
 
+  it('swaps selected rack letters from the shared inventory', async () => {
+    const game = await getGame();
+    const full = makeTiles(['X', 'Y', 'Z', 'Q', 'R'], 'swap');
+    issueRack('u1', full);
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('inventory', JSON.stringify(['A', 'B', 'C']));
+    mock.hashes.set(
+      AI_KEY,
+      new Map([
+        ['rack', JSON.stringify(makeTiles(['V', 'V', 'V', 'V', 'V'], 'ai'))],
+      ])
+    );
+
+    const ended = await postJson<EndTurnResponse>('/game/swap', {
+      letters: game.letters,
+      rack: full,
+      swapIds: [full[0]?.id, full[1]?.id],
+    });
+
+    expect(ended.turn).toBe(2);
+    expect(ended.rack.map((tile) => tile.letter)).toEqual([
+      'Z',
+      'Q',
+      'R',
+      'A',
+      'B',
+    ]);
+    expect(ended.rack.slice(0, 3).map((tile) => tile.id)).toEqual(
+      full.slice(2).map((tile) => tile.id)
+    );
+    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual(['C', 'X', 'Y']);
+  });
+
+  it('rejects swap tiles that were not issued', async () => {
+    const game = await getGame();
+    const response = await api.request('/game/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        letters: game.letters,
+        rack: game.rack,
+        swapIds: ['forged'],
+      }),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('rejects a swap when the shared pile is empty', async () => {
+    const game = await getGame();
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('inventory', JSON.stringify([]));
+    const response = await api.request('/game/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        letters: game.letters,
+        rack: game.rack,
+        swapIds: [game.rack[0]?.id],
+      }),
+    });
+    expect(response.status).toBe(400);
+  });
+
   it('judges each turn and keeps a running score', async () => {
     const game = await getGame();
     const whites = puzzle.cells.filter((cell) => !cell.block);

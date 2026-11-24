@@ -141,6 +141,33 @@ describe('ui smoke', () => {
     );
   });
 
+  it('marks rack letters selected for swapping', () => {
+    const markup = renderToString(
+      h(DragBoard, {
+        puzzle,
+        letters: emptyGrid(puzzle),
+        rack: [{ id: 'r1', letter: 'A' }],
+        placements: {},
+        cursor: null,
+        activeCells: new Set<string>(),
+        correctCells: noCells,
+        wordCells: null,
+        flying: [],
+        dealing: [],
+        swapMode: true,
+        selectedTiles: new Set(['r1']),
+        onToggleTile: noop,
+        disabled: false,
+        onSelectCell: noop,
+        onPlaceTile: noop,
+        onMoveTile: noop,
+        onReturnTile: noop,
+      })
+    );
+    expect(markup).toContain('aria-pressed="true"');
+    expect(markup).toContain('fill-brand stroke-ink');
+  });
+
   it('deals AI letters down from above the grid', () => {
     const markup = renderToString(
       h(DragBoard, {

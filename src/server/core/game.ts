@@ -168,7 +168,11 @@ const parseMap = (raw: string | undefined): Record<string, string> => {
   if (raw === undefined) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
       return {};
     }
     const result: Record<string, string> = {};
@@ -195,9 +199,7 @@ const scoreNumber = (raw: string | undefined): number => {
 /** Wrong placements are counted in the score, so they must persist. */
 const missesNumber = (raw: string | undefined): number => {
   const value = Number(raw);
-  return raw !== undefined && Number.isInteger(value) && value >= 0
-    ? value
-    : 0;
+  return raw !== undefined && Number.isInteger(value) && value >= 0 ? value : 0;
 };
 
 const parseRack = (raw: string | undefined): RackTile[] | null => {
@@ -219,7 +221,11 @@ const parsePending = (raw: string | undefined): PendingMap => {
   if (raw === undefined) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
       return {};
     }
     const result: Record<string, RackTile> = {};
@@ -302,10 +308,7 @@ const resolvePlacements = (
 };
 
 /** Shuffled solution letters for every cell that still needs one. */
-const initialInventory = (
-  puzzle: Crossword,
-  letters: LetterGrid
-): string[] => {
+const initialInventory = (puzzle: Crossword, letters: LetterGrid): string[] => {
   const needed = neededLetters(puzzle, letters);
   return drawRack(puzzle, letters, needed.length);
 };
@@ -368,26 +371,17 @@ const scoreFor = (
 ): number =>
   correctCellsOwned(puzzle, board.letters, board.owners, playerId) -
   misses +
-  completedWordBonusOwned(
-    puzzle,
-    board.letters,
-    board.completers,
-    playerId
-  );
+  completedWordBonusOwned(puzzle, board.letters, board.completers, playerId);
 
 /** Restores unsaved placements without overwriting letters already judged. */
-const overlayPending = (
-  letters: LetterGrid,
-  pending: PendingMap
-): string[] => {
+const overlayPending = (letters: LetterGrid, pending: PendingMap): string[] => {
   const result = [...letters];
   for (const [key, tile] of Object.entries(pending)) {
     const [row, col] = key.split(':').map(Number);
     if (row === undefined || col === undefined) continue;
     const line = result[row] ?? '';
     if (line[col] !== EMPTY || !/^[A-Z]$/.test(tile.letter)) continue;
-    result[row] =
-      line.slice(0, col) + tile.letter + line.slice(col + 1);
+    result[row] = line.slice(0, col) + tile.letter + line.slice(col + 1);
   }
   return result;
 };
@@ -601,11 +595,37 @@ const refillRack = (
   };
 };
 
+/** Exchanges selected rack tiles for unseen letters from the shared pool. */
+const exchangeRack = (
+  rack: readonly RackTile[],
+  swapIds: readonly string[],
+  inventory: readonly string[]
+): { rack: RackTile[]; inventory: string[] } => {
+  const selected = new Set(swapIds);
+  if (selected.size !== swapIds.length) {
+    throw new Error('Swap contains duplicate tiles');
+  }
+  const swapped = rack.filter((tile) => selected.has(tile.id));
+  if (swapped.length !== selected.size) {
+    throw new Error('Swap tile was not issued');
+  }
+  if (swapped.length === 0)
+    return { rack: [...rack], inventory: [...inventory] };
+  if (inventory.length < swapped.length) {
+    throw new Error('Not enough letters in the shared pile');
+  }
+  const draw = drawInventory(inventory, swapped.length);
+  return {
+    rack: [
+      ...rack.filter((tile) => !selected.has(tile.id)),
+      ...draw.letters.map(makeTile),
+    ],
+    inventory: [...draw.remaining, ...swapped.map((tile) => tile.letter)],
+  };
+};
+
 /** Empty cells filled with a surviving letter this move. */
-const correctPlaced = (
-  before: LetterGrid,
-  after: LetterGrid
-): CellPos[] => {
+const correctPlaced = (before: LetterGrid, after: LetterGrid): CellPos[] => {
   const cells: CellPos[] = [];
   for (let row = 0; row < after.length; row += 1) {
     for (let col = 0; col < (after[row]?.length ?? 0); col += 1) {
@@ -639,9 +659,7 @@ const wordCredits = (
 ): JudgedWord[] =>
   keys.flatMap((key) => {
     const entry = puzzle.entries.find((item) => item.key === key);
-    return entry
-      ? [{ key, cells: entry.cells, points: entry.length }]
-      : [];
+    return entry ? [{ key, cells: entry.cells, points: entry.length }] : [];
   });
 
 /** Judges one move and returns the board and player totals after it. */
@@ -664,8 +682,16 @@ const judgeMove = (params: {
   completed: string[];
   judgement: Judgement;
 } => {
-  const { puzzle, board, letters, rack, placements, playerId, misses, storedScore } =
-    params;
+  const {
+    puzzle,
+    board,
+    letters,
+    rack,
+    placements,
+    playerId,
+    misses,
+    storedScore,
+  } = params;
   const applied = applyPlacements(board, letters, playerId);
   const judged = reclaimWrongLetters(puzzle, applied.letters, placements);
   const owners = { ...applied.owners };
@@ -743,6 +769,7 @@ const judgeTurn = async (params: {
   puzzle: Crossword;
   letters: LetterGrid;
   rack: readonly RackTile[];
+  swapIds?: readonly string[];
 }): Promise<TurnResult | null> => {
   const { postId, difficulty, userId, puzzle, letters, rack } = params;
   const key = attemptKey(postId, difficulty, userId);
@@ -768,7 +795,8 @@ const judgeTurn = async (params: {
       placed += 1;
     }
   }
-  if (placed > RACK_SIZE) throw new Error('Too many letters placed in one turn');
+  if (placed > RACK_SIZE)
+    throw new Error('Too many letters placed in one turn');
 
   const issued = [
     ...(parseRack(stored.rack) ?? []),
@@ -780,13 +808,15 @@ const judgeTurn = async (params: {
     issued,
     rack
   );
+  const exchanged = exchangeRack(held, params.swapIds ?? [], board.inventory);
+  board = { ...board, inventory: exchanged.inventory };
   const turn = (positiveNumber(stored.turn) ?? 1) + 1;
 
   const human = judgeMove({
     puzzle,
     board,
     letters,
-    rack: held,
+    rack: exchanged.rack,
     placements,
     playerId: userId,
     misses: missesNumber(stored.misses),
@@ -947,7 +977,12 @@ const recordSolve = async (params: {
     const previous = await redis.zScore(scores, userId);
     // Never publish the client's grid to the shared board: it would hand the
     // answer to later players and reassign everyone's ownership.
-    const board = await loadBoard(postId, difficulty, puzzle, emptyGrid(puzzle));
+    const board = await loadBoard(
+      postId,
+      difficulty,
+      puzzle,
+      emptyGrid(puzzle)
+    );
     await redis.hSet(key, {
       letters: JSON.stringify(letters),
       score: String(

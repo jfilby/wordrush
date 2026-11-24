@@ -44,6 +44,8 @@ type GameView = {
   letters: string[];
   placements: Record<string, string>;
   score: number;
+  turn: number;
+  lastTurn: { delta: number; returned: number; swapped: number } | null;
   placeTile: (tileId: string, pos: CellPos) => void;
   moveTile: (tileId: string, pos: CellPos) => void;
   returnTile: (tileId: string) => void;
@@ -54,6 +56,8 @@ type GameView = {
   switchingDifficulty: boolean;
   canSwitchDifficulty: boolean;
   selectDifficulty: (difficulty: Difficulty) => Promise<void>;
+  swapTurn: (swapIds: readonly string[]) => Promise<boolean>;
+  canSwap: boolean;
   canEndTurn: boolean;
 };
 
@@ -74,6 +78,7 @@ describe('useGame', () => {
   let loads: string[];
   let submits: string[][];
   let selections: Difficulty[];
+  let swaps: string[][];
   let loaded: GameResponse;
   let turnGate: Promise<void> | null;
   let releaseTurn: (() => void) | null;
@@ -87,6 +92,7 @@ describe('useGame', () => {
     loads = [];
     submits = [];
     selections = [];
+    swaps = [];
     turnGate = null;
     releaseTurn = null;
 
@@ -130,6 +136,34 @@ describe('useGame', () => {
             puzzle: { ...loaded.puzzle, difficulty: body.difficulty },
             score: 99,
             turn: 4,
+          });
+        }
+        if (url === '/api/game/swap') {
+          const body: {
+            letters: string[];
+            rack: RackTile[];
+            swapIds: string[];
+          } = JSON.parse(String(init?.body));
+          swaps.push(body.swapIds);
+          const selected = new Set(body.swapIds);
+          return json({
+            type: 'turn',
+            letters: body.letters,
+            rack: [
+              ...body.rack.filter((tile) => !selected.has(tile.id)),
+              { id: 'new-1', letter: 'N' },
+              { id: 'new-2', letter: 'W' },
+            ],
+            turn: 2,
+            score: 0,
+            delta: 0,
+            returned: 0,
+            opponent: {
+              username: 'WordRush AI',
+              score: 2,
+              turn: 2,
+              lastMove: { placed: 1, completed: 0, delta: 2 },
+            },
           });
         }
         if (url.endsWith('/api/game/letters')) return json({ type: 'saved' });
@@ -210,6 +244,29 @@ describe('useGame', () => {
         String(input).endsWith('/api/game/letters')
       );
     expect(String(save?.[1]?.body)).toContain('"difficulty":"easy"');
+  });
+
+  it('swaps selected rack letters and ends the turn', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    await act(async () => {
+      expect(await game?.swapTurn(['tile-0', 'tile-2'])).toBe(true);
+    });
+
+    expect(swaps).toEqual([['tile-0', 'tile-2']]);
+    expect(game?.turn).toBe(2);
+    expect(game?.endingTurn).toBe(false);
+    expect(game?.rack.map((tile) => tile.id)).not.toContain('tile-0');
+    expect(game?.rack.map((tile) => tile.id)).not.toContain('tile-2');
+    expect(game?.rack.map((tile) => tile.id)).toContain('new-1');
+    expect(game?.lastTurn).toEqual({
+      delta: 0,
+      returned: 0,
+      swapped: 2,
+    });
   });
 
   it('adds every turn to the score shown to the player', async () => {

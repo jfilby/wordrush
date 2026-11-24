@@ -54,7 +54,8 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
   decorative definitions and slots are non-draggable. Board and rack tiles
   share one class definition because dragology animates `className` while a
   tile floats between them. Reclaimed letters target their final rack slots,
-  and reduced-motion preferences suppress SVG flyers.
+  and reduced-motion preferences suppress SVG flyers. Swap mode turns rack
+  tiles into accessible toggle buttons and pauses dragging.
 - `splash.tsx` — compact navy hero with the brand mark and primary button.
   Kept light for the inline feed view.
 

@@ -1,6 +1,6 @@
 import './index.css';
 
-import { StrictMode, useCallback, useMemo } from 'react';
+import { StrictMode, useCallback, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CellPos } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
@@ -19,6 +19,31 @@ const noCells = new Set<string>();
 
 export const App = () => {
   const game = useGame();
+  const [swapMode, setSwapMode] = useState(false);
+  const [swapIds, setSwapIds] = useState<Set<string>>(() => new Set());
+
+  const clearSwap = useCallback(() => {
+    setSwapMode(false);
+    setSwapIds(new Set());
+  }, []);
+
+  const toggleSwapTile = useCallback((tileId: string) => {
+    setSwapIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(tileId)) next.delete(tileId);
+      else next.add(tileId);
+      return next;
+    });
+  }, []);
+
+  const confirmSwap = async () => {
+    const ids = game.rack
+      .filter((tile) => swapIds.has(tile.id))
+      .map((tile) => tile.id);
+    if (ids.length === 0) return;
+    const swapped = await game.swapTurn(ids);
+    if (swapped) clearSwap();
+  };
 
   const activeCells = useMemo(
     () =>
@@ -92,6 +117,7 @@ export const App = () => {
   const rack = judging?.rack ?? game.rack;
   const score = judging?.score ?? game.score;
   const opponentScore = judging?.opponentScore ?? game.opponent.score;
+  const selectedSwapTiles = game.rack.filter((tile) => swapIds.has(tile.id));
 
   return (
     <div
@@ -120,12 +146,16 @@ export const App = () => {
           difficulty={puzzle.difficulty}
           switchingDifficulty={game.switchingDifficulty}
           canSwitchDifficulty={game.canSwitchDifficulty}
-          onSelectDifficulty={(difficulty) =>
-            void game.selectDifficulty(difficulty)
-          }
+          onSelectDifficulty={(difficulty) => {
+            clearSwap();
+            void game.selectDifficulty(difficulty);
+          }}
           restarting={game.restarting}
           canRestart={game.canRestart && judging === null}
-          onRestart={() => void game.restart()}
+          onRestart={() => {
+            clearSwap();
+            void game.restart();
+          }}
         />
 
         {game.notice && <Alert tone="error">{game.notice}</Alert>}
@@ -174,6 +204,9 @@ export const App = () => {
                 wordCells={judging?.word ?? null}
                 flying={judging?.flying ?? []}
                 dealing={judging?.dealing ?? []}
+                swapMode={swapMode}
+                selectedTiles={swapIds}
+                onToggleTile={toggleSwapTile}
                 disabled={
                   judging !== null ||
                   game.completion !== null ||
@@ -189,20 +222,67 @@ export const App = () => {
               />
             </Card>
             <div className="flex flex-col gap-2.5">
-              {!game.completion && (
-                <Button
-                  className="w-full sm:w-auto"
-                  onClick={() => void game.endTurn()}
-                  disabled={!game.canEndTurn || judging !== null}
-                >
-                  {game.endingTurn
-                    ? 'Refilling…'
-                    : rack.length === 0
-                      ? 'End turn & refill'
-                      : 'End turn'}
-                  <span aria-hidden="true">→</span>
-                </Button>
-              )}
+              {!game.completion &&
+                (swapMode ? (
+                  <div
+                    className={
+                      'rounded-card border border-brand/20 bg-brand-tint ' +
+                      'p-3 dark:border-brand/25 dark:bg-brand-tint-dark'
+                    }
+                  >
+                    <p
+                      className={
+                        'text-xs font-medium text-ink ' + 'dark:text-neutral-50'
+                      }
+                    >
+                      Tap rack letters to swap.{' '}
+                      <span className="font-bold">
+                        {selectedSwapTiles.length} selected
+                      </span>
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button
+                        variant="quiet"
+                        onClick={clearSwap}
+                        disabled={game.endingTurn}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        className="flex-1"
+                        onClick={() => void confirmSwap()}
+                        disabled={
+                          selectedSwapTiles.length === 0 ||
+                          !game.canEndTurn ||
+                          judging !== null
+                        }
+                      >
+                        Swap {selectedSwapTiles.length} & end turn
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      className="flex-1 sm:flex-none"
+                      onClick={() => void game.endTurn()}
+                      disabled={!game.canEndTurn || judging !== null}
+                    >
+                      {game.endingTurn ? 'Ending turn…' : 'End turn'}
+                      <span aria-hidden="true">→</span>
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setSwapIds(new Set());
+                        setSwapMode(true);
+                      }}
+                      disabled={!game.canSwap}
+                    >
+                      Swap
+                    </Button>
+                  </div>
+                ))}
               {!judging && (game.lastTurn || game.opponent.lastMove) && (
                 <div
                   role="status"
@@ -229,6 +309,8 @@ export const App = () => {
                         ` · ${game.lastTurn.returned} ${
                           game.lastTurn.returned === 1 ? 'letter' : 'letters'
                         } sent back`}
+                      {game.lastTurn.swapped > 0 &&
+                        ` · ${game.lastTurn.swapped} swapped`}
                     </p>
                   )}
                   {game.opponent.lastMove && (
@@ -253,7 +335,8 @@ export const App = () => {
                   }
                 >
                   Drag letters into empty squares, then end your turn to judge
-                  them and refill your rack.
+                  them and refill your rack. Use Swap to exchange rack letters
+                  and end your turn.
                   <span className="hidden sm:inline">
                     {' '}
                     Tap a square again to switch direction.

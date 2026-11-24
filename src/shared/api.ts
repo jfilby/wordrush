@@ -114,6 +114,14 @@ export type EndTurnRequest = {
   difficulty?: Difficulty;
 };
 
+export type SwapRequest = {
+  letters: string[];
+  /** The full unplaced rack, including tiles selected for swapping. */
+  rack: RackTile[];
+  swapIds: string[];
+  difficulty?: Difficulty;
+};
+
 export type EndTurnResponse = {
   type: 'turn';
   /** Board after wrong letters were pulled back into the rack. */

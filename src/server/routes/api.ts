@@ -12,6 +12,7 @@ import {
 import {
   isLetterGrid,
   isValidGrid,
+  RACK_SIZE,
   toPuzzleView,
   type Crossword,
 } from '../../shared/crossword';
@@ -19,6 +20,7 @@ import type { Difficulty } from '../../shared/difficulty';
 import { isDifficulty } from '../../shared/difficulty';
 import {
   endTurn,
+  type TurnResult,
   getLeaderboard,
   getOpponent,
   loadAttempt,
@@ -36,6 +38,7 @@ type SaveBody = {
   letters?: unknown;
   rack?: unknown;
   difficulty?: unknown;
+  swapIds?: unknown;
 };
 type LetterBody = { letters?: unknown; difficulty?: unknown };
 type RestartBody = { difficulty?: unknown };
@@ -90,6 +93,18 @@ const parseSave = (
   return { letters: letters, rack: rack };
 };
 
+const parseSwapIds = (value: unknown): string[] | null => {
+  if (!Array.isArray(value)) return null;
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || item === '') return null;
+    ids.push(item);
+  }
+  if (ids.length === 0 || ids.length > RACK_SIZE) return null;
+  if (new Set(ids).size !== ids.length) return null;
+  return ids;
+};
+
 const gamePayload = async (
   postId: string,
   difficulty: Difficulty,
@@ -122,6 +137,19 @@ const gamePayload = async (
   };
 };
 
+const turnResponse = (result: TurnResult): EndTurnResponse => ({
+  type: 'turn',
+  letters: result.letters,
+  rack: result.rack,
+  turn: result.turn,
+  score: result.score,
+  delta: result.delta,
+  returned: result.returned,
+  opponent: result.opponent,
+  judgement: result.judgement,
+  opponentJudgement: result.opponentJudgement,
+});
+
 const missingPost = (c: Context) =>
   c.json<ErrorResponse>({ type: 'error', message: 'postId is required' }, 400);
 
@@ -132,6 +160,9 @@ const invalidMoves = new Set([
   'Rack tile letter does not match the issued tile',
   'Placements do not match the rack',
   'Placed letter is not in the rack',
+  'Swap contains duplicate tiles',
+  'Swap tile was not issued',
+  'Not enough letters in the shared pile',
 ]);
 
 const mutationFailed = (c: Context, error: unknown) => {
@@ -277,18 +308,44 @@ api.post('/game/turn', async (c) => {
         409
       );
     }
-    return c.json<EndTurnResponse>({
-      type: 'turn',
-      letters: result.letters,
-      rack: result.rack,
-      turn: result.turn,
-      score: result.score,
-      delta: result.delta,
-      returned: result.returned,
-      opponent: result.opponent,
-      judgement: result.judgement,
-      opponentJudgement: result.opponentJudgement,
+    return c.json<EndTurnResponse>(turnResponse(result));
+  } catch (error) {
+    return mutationFailed(c, error);
+  }
+});
+
+api.post('/game/swap', async (c) => {
+  const postId = context.postId;
+  if (!postId) return missingPost(c);
+  const body = await readBody<SaveBody>(c);
+  const difficulty = requestedDifficulty(body);
+  const puzzle = puzzleFromPost(postId, difficulty);
+  const parsed = parseSave(body, puzzle);
+  const swapIds = parseSwapIds(body?.swapIds);
+  if (parsed === null || swapIds === null) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Invalid swap request' },
+      400
+    );
+  }
+  const { userId } = await viewer();
+  try {
+    const result = await endTurn({
+      postId: postId,
+      difficulty: difficulty,
+      userId: userId,
+      puzzle: puzzle,
+      letters: parsed.letters,
+      rack: parsed.rack,
+      swapIds,
     });
+    if (result === null) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: 'This puzzle is already solved' },
+        409
+      );
+    }
+    return c.json<EndTurnResponse>(turnResponse(result));
   } catch (error) {
     return mutationFailed(c, error);
   }

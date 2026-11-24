@@ -40,6 +40,8 @@ vi.mock('./hooks/useGame', () => ({
     currentEntry: puzzle.entries[0] ?? null,
     elapsedMs: 5000,
     canEndTurn: true,
+    canSwap: true,
+    swapTurn: async () => true,
     canRestart: true,
     selectCell: noop,
     selectEntry: noop,
@@ -71,5 +73,17 @@ describe('App', () => {
     expect(
       document.querySelector('[aria-label="Restart puzzle"]')
     ).toHaveProperty('disabled', false);
+
+    const swapButton = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Swap'
+    );
+    await act(async () => swapButton?.click());
+    expect(document.body.textContent).toContain('0 selected');
+    const rackTile = document.querySelector('[aria-label^="Swap letter"]');
+    await act(async () => {
+      rackTile?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(document.body.textContent).toContain('1 selected');
+    expect(document.body.textContent).toContain('Swap 1 & end turn');
   });
 });
