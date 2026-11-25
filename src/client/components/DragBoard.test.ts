@@ -250,4 +250,47 @@ describe('DragBoard motion', () => {
 
     await act(async () => root.unmount());
   });
+
+  it('keeps dragology classes stable across state changes', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const render = async (props: Parameters<typeof DragBoard>[0]) => {
+      await act(async () => root.render(h(DragBoard, props)));
+    };
+    const cellClasses = () =>
+      [...container.querySelectorAll('[id^="cell-"]')].map((node) =>
+        node.getAttribute('class')
+      );
+    const rackClasses = () =>
+      [...container.querySelectorAll('#rack rect')].map((node) =>
+        node.getAttribute('class')
+      );
+
+    await render(boardProps());
+    const disabledCells = cellClasses();
+    const cell = container.querySelector('[id="cell-1-1"]');
+    expect(cell?.getAttribute('pointer-events')).toBe('none');
+
+    await render(boardProps({ disabled: false }));
+    expect(cellClasses()).toEqual(disabledCells);
+    expect(cell?.getAttribute('pointer-events')).toBeNull();
+
+    const rack = [{ id: 'sel-1', letter: 'A' }];
+    await render(
+      boardProps({
+        rack,
+        swapMode: true,
+        selectedTiles: new Set(['sel-1']),
+      })
+    );
+    const selectedClasses = rackClasses();
+    await render(
+      boardProps({ rack, swapMode: true, selectedTiles: new Set() })
+    );
+    expect(rackClasses()).toEqual(selectedClasses);
+
+    await act(async () => root.unmount());
+  });
 });

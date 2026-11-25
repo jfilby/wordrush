@@ -80,9 +80,13 @@ const rackTileX = (width: number, rackCount: number, index: number): number => {
 const blockCellClass =
   'fill-neutral-800 stroke-neutral-300 ' +
   'dark:fill-neutral-900 dark:stroke-neutral-700';
+// Dragology lerps className between blended frames, so this must stay
+// constant. Interactivity is gated with pointerEvents, which it skips.
 const openCellClass =
   'fill-white stroke-neutral-300 transition-colors ' +
-  'dark:fill-neutral-900 dark:stroke-neutral-700';
+  'dark:fill-neutral-900 dark:stroke-neutral-700 ' +
+  'cursor-pointer hover:stroke-brand/60';
+const selectedRackClass = 'fill-brand stroke-ink dark:fill-brand';
 const judgeCellClass =
   'animate-judge-cell fill-none stroke-emerald-500 ' +
   'dark:stroke-emerald-400';
@@ -317,16 +321,9 @@ export const DragBoard = ({
                     width={CELL}
                     height={CELL}
                     rx={8}
-                    className={
-                      cell.block
-                        ? blockCellClass
-                        : `${openCellClass} ${
-                            disabled
-                              ? ''
-                              : 'cursor-pointer hover:stroke-brand/60'
-                          }`
-                    }
+                    className={cell.block ? blockCellClass : openCellClass}
                     strokeWidth={1.25}
+                    pointerEvents={disabled ? 'none' : undefined}
                     dragologyZIndex={-1}
                     onClick={
                       disabled || swapMode || cell.block
@@ -511,7 +508,7 @@ export const DragBoard = ({
                   aria-label={
                     swapMode ? `Swap letter ${tile.letter}` : undefined
                   }
-                  aria-pressed={swapMode ? selected : undefined}
+                  aria-pressed={swapMode && selected ? true : undefined}
                   dragologyZIndex={draggedId === tile.id ? '/1' : 2}
                   onClick={
                     swapMode && !disabled
@@ -573,14 +570,19 @@ export const DragBoard = ({
                     width={RACK_TILE}
                     height={RACK_TILE}
                     rx={12}
-                    className={
-                      selected
-                        ? 'fill-brand stroke-ink dark:fill-brand'
-                        : letterTileClass
-                    }
-                    strokeWidth={selected ? 3 : 2}
+                    className={letterTileClass}
+                    strokeWidth={2}
                     opacity={disabled ? 0.65 : 1}
                     filter="url(#tile-shadow)"
+                  />
+                  <rect
+                    width={RACK_TILE}
+                    height={RACK_TILE}
+                    rx={12}
+                    className={selectedRackClass}
+                    strokeWidth={3}
+                    opacity={selected ? 1 : 0}
+                    pointerEvents="none"
                   />
                   <text
                     x={RACK_TILE / 2}
