@@ -20,9 +20,12 @@ Only solution-correct letters are considered. The AI never tries a wrong tile.
 
 ## Sampling
 
-The AI picks a random count from one to five, then samples 150 turns. Each
-sample uses distinct tiles and cells. The highest-scoring sample wins; equal
-scores keep the first sample found.
+The evaluator samples every viable turn size from one letter up to the rack
+size, capped at five. Across 150 samples it cycles counts and rotates the
+shuffled candidate order so each count sees varied placements. Each sample uses
+distinct tiles and cells. The highest-scoring sample wins; equal scores keep
+the first sample found. Chance affects placement sampling only, never the
+chosen count.
 
 ## Evaluation
 
@@ -45,6 +48,6 @@ enough. This keeps the AI competitive while discouraging needless gifts.
 
 ## Regression tests
 
-`src/server/core/ai.test.ts` checks placement counts, denial penalties,
-preference for longer completions, stealing human-staked words, and that a
-scoring completion can outweigh a soft denial penalty.
+`src/server/core/ai.test.ts` checks chosen turn sizes, denial penalties,
+stealing human-staked words, and that a scoring completion can outweigh a soft
+denial penalty.

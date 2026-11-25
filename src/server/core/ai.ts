@@ -5,6 +5,7 @@ import {
   cellKey,
   entryCorrect,
   oneAwayEntries,
+  RACK_SIZE,
   type CellPos,
   type Crossword,
   type EntryView,
@@ -38,6 +39,11 @@ const shuffle = <T>(items: readonly T[], random: () => number): T[] => {
     result[j] = first;
   }
   return result;
+};
+
+const rotate = <T>(items: readonly T[], offset: number): T[] => {
+  const start = offset % items.length;
+  return [...items.slice(start), ...items.slice(0, start)];
 };
 
 const withPlacements = (
@@ -115,9 +121,9 @@ const newlyCompleted = (
   );
 
 /**
- * Samples placements and scores them by AI points first. Blocking the human's
- * live words and limiting one-gap replies are soft secondary objectives, so
- * the AI competes instead of refusing every helpful-looking move.
+ * Samples every viable turn size and keeps the best-scoring placements. AI
+ * points lead; blocking the human's live words and limiting one-gap replies
+ * are soft secondary objectives.
  */
 export const takeAiTurn = (params: {
   crossword: Crossword;
@@ -129,8 +135,8 @@ export const takeAiTurn = (params: {
 }): AiMove => {
   const { crossword, rack, owners, opponentId, random = Math.random } = params;
   const before = params.letters;
-  const count = Math.min(rack.length, 1 + Math.floor(random() * 5));
-  if (count === 0) {
+  const maxCount = Math.min(rack.length, RACK_SIZE);
+  if (maxCount === 0) {
     return {
       letters: [...params.letters],
       rack: [...rack],
@@ -143,14 +149,14 @@ export const takeAiTurn = (params: {
   for (const tile of rack) {
     for (const cell of crossword.cells) {
       if (cell.block) continue;
-      if ((params.letters[cell.row]?.[cell.col] ?? EMPTY) !== EMPTY) continue;
+      if ((before[cell.row]?.[cell.col] ?? EMPTY) !== EMPTY) continue;
       if (crossword.solution[cell.row]?.[cell.col] !== tile.letter) continue;
       candidates.push({ tile, pos: cell });
     }
   }
   if (candidates.length === 0) {
     return {
-      letters: [...params.letters],
+      letters: [...before],
       rack: [...rack],
       placed: 0,
       completed: 0,
@@ -159,10 +165,13 @@ export const takeAiTurn = (params: {
 
   let best: { placements: Placement[]; value: number } | null = null;
   for (let sample = 0; sample < SAMPLES; sample += 1) {
+    const count = (sample % maxCount) + 1;
+    const offset = Math.floor(sample / maxCount) % candidates.length;
+    const pool = rotate(shuffle(candidates, random), offset);
     const placements: Placement[] = [];
     const usedTiles = new Set<string>();
     const usedCells = new Set<string>();
-    for (const candidate of shuffle(candidates, random)) {
+    for (const candidate of pool) {
       if (placements.length >= count) break;
       const cell = cellKey(candidate.pos);
       if (usedTiles.has(candidate.tile.id) || usedCells.has(cell)) continue;

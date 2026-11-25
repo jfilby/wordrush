@@ -26,6 +26,15 @@ const shortCrossword = buildCrossword({
   clues: { across: { 1: 'Four', 2: 'Five' }, down: {} },
 } satisfies PuzzleSpec);
 
+const doubleCrossword = buildCrossword({
+  id: 'ai-double',
+  title: 'AI double',
+  author: 'Tester',
+  difficulty: 'easy',
+  rows: ['#####', 'ABCDE', '#####', 'EDCBA', '#####'],
+  clues: { across: { 1: 'Forward', 2: 'Reverse' }, down: {} },
+} satisfies PuzzleSpec);
+
 const crossedCrossword = buildCrossword({
   id: 'ai-crossed',
   title: 'AI crossed',
@@ -47,7 +56,7 @@ const rackOf = (...letters: string[]): RackTile[] =>
 const ownedByHuman = (...keys: string[]): Readonly<Record<string, string>> =>
   Object.fromEntries(keys.map((key) => [key, HUMAN]));
 
-/** Deterministic generator whose first value keeps the turn to one letter. */
+/** Deterministic generator for placement sampling. */
 const seededRandom = (): (() => number) => {
   let state = 1972;
   return () => {
@@ -74,46 +83,22 @@ const takeTurn = (params: TurnParams) =>
   });
 
 describe('takeAiTurn', () => {
-  it('places between one and five letters depending on chance', () => {
+  it('chooses the turn size with the best value', () => {
     const rack = rackOf('A', 'B', 'C', 'D', 'E');
-    const params = {
+    const move = takeTurn({
       crossword,
       letters: emptyGrid(crossword),
       rack,
-    };
-
-    const few = takeTurn({ ...params, random: () => 0 });
-    const many = takeTurn({ ...params, random: () => 0.99 });
-
-    expect(few.placed).toBe(1);
-    expect(few.rack).toHaveLength(4);
-    expect(many.placed).toBe(5);
-    expect(many.rack).toHaveLength(0);
-    expect(rack).toHaveLength(5);
-  });
-
-  it('avoids leaving a long word one letter short', () => {
-    const letters = grid(
-      '#####',
-      '.....',
-      '#####',
-      'F..IJ',
-      '#####'
-    );
-    const move = takeTurn({
-      crossword,
-      letters,
-      rack: rackOf('A', 'G', 'H'),
       random: seededRandom(),
     });
 
-    expect(move.placed).toBe(1);
-    expect(move.letters[1]?.[0]).toBe('A');
-    expect(move.letters[3]?.[1]).toBe('.');
-    expect(move.letters[3]?.[2]).toBe('.');
+    expect(move.placed).toBe(5);
+    expect(move.completed).toBe(1);
+    expect(move.rack).toHaveLength(0);
+    expect(rack).toHaveLength(5);
   });
 
-  it('leaves a short word short before a long word', () => {
+  it('keeps a short gap when a long word can be finished', () => {
     const letters = grid(
       '#####',
       'A..D#',
@@ -128,12 +113,33 @@ describe('takeAiTurn', () => {
       random: seededRandom(),
     });
 
-    expect(move.placed).toBe(1);
-    expect(move.letters[1]?.[1]).toBe('B');
-    expect(move.letters[3]?.[1]).toBe('.');
+    expect(move.placed).toBe(2);
+    expect(move.completed).toBe(1);
+    expect(move.letters[3]?.[1]).toBe('G');
+    expect(move.letters[3]?.[2]).toBe('H');
+    expect(move.letters[1]?.[1]).toBe('.');
+    expect(move.letters[1]?.[2]).toBe('.');
   });
 
-  it('prefers the longer completion when both score the same', () => {
+  it('does not let chance choose the turn size', () => {
+    const letters = grid(
+      '#####',
+      'A..D#',
+      '#####',
+      'F..IJ',
+      '#####'
+    );
+    const params = {
+      crossword: shortCrossword,
+      letters,
+      rack: rackOf('B', 'G', 'H'),
+    };
+
+    expect(takeTurn({ ...params, random: () => 0 }).placed).toBe(2);
+    expect(takeTurn({ ...params, random: () => 0.99 }).placed).toBe(2);
+  });
+
+  it('takes both letters when each completes a word', () => {
     const letters = grid(
       '#####',
       'ABC.#',
@@ -145,13 +151,13 @@ describe('takeAiTurn', () => {
       crossword: shortCrossword,
       letters,
       rack: rackOf('D', 'J'),
-      owners: ownedByHuman('1:0', '1:1', '1:2'),
       random: seededRandom(),
     });
 
-    expect(move.placed).toBe(1);
+    expect(move.placed).toBe(2);
+    expect(move.completed).toBe(2);
+    expect(move.letters[1]?.[3]).toBe('D');
     expect(move.letters[3]?.[4]).toBe('J');
-    expect(move.letters[1]?.[3]).toBe('.');
   });
 
   it('steals the human-staked word when completions tie', () => {
@@ -159,7 +165,7 @@ describe('takeAiTurn', () => {
       '#####',
       'ABCD.',
       '#####',
-      'FGHI.',
+      '.DCBA',
       '#####'
     );
     const owners = ownedByHuman(
@@ -167,19 +173,19 @@ describe('takeAiTurn', () => {
       '1:1',
       '1:2',
       '1:3',
-      '3:0'
+      '3:1'
     );
     const move = takeTurn({
-      crossword,
+      crossword: doubleCrossword,
       letters,
-      rack: rackOf('E', 'J'),
+      rack: rackOf('E'),
       owners,
       random: seededRandom(),
     });
 
     expect(move.placed).toBe(1);
     expect(move.letters[1]?.[4]).toBe('E');
-    expect(move.letters[3]?.[4]).toBe('.');
+    expect(move.letters[3]?.[0]).toBe('.');
   });
 
   it('scores even when a completion leaves a longer one-gap word', () => {
@@ -198,9 +204,10 @@ describe('takeAiTurn', () => {
       random: seededRandom(),
     });
 
-    expect(move.placed).toBe(1);
+    expect(move.placed).toBe(2);
     expect(move.letters[1]?.[3]).toBe('C');
-    expect(move.letters[4]?.[1]).toBe('.');
+    expect(move.letters[4]?.[1]).toBe('H');
+    expect(move.letters[5]?.[3]).toBe('.');
   });
 
   it('does nothing when the rack cannot fill any cell', () => {

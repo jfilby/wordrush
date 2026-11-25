@@ -72,8 +72,8 @@ times are untouched.
 ## AI heuristics
 
 `src/server/core/ai.ts` implements the rules in
-`docs/ai-player-heuristics.md`. It samples 150 random turns and scores each one
-by three objectives:
+`docs/ai-player-heuristics.md`. It samples every viable turn size across 150
+turns and chooses the best-scoring count and placements:
 
 1. Compete: maximise the AI's own letters and completed-word points.
 2. Block: prefer cells in entries the human has already advanced, especially
