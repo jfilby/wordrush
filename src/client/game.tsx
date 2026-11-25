@@ -211,6 +211,7 @@ export const App = () => {
                 cursor={game.cursor}
                 activeCells={activeCells}
                 correctCells={judging?.correct ?? noCells}
+                wrongCells={judging?.wrong ?? noCells}
                 wordCells={judging?.word ?? null}
                 judgingSide={judging?.side ?? null}
                 flying={judging?.flying ?? []}

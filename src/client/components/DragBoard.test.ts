@@ -40,6 +40,7 @@ const boardProps = (
   cursor: null,
   activeCells: noCells,
   correctCells: noCells,
+  wrongCells: noCells,
   wordCells: null,
   flying: [],
   dealing: [],
@@ -83,6 +84,7 @@ describe('DragBoard motion', () => {
           cursor: null,
           activeCells: new Set<string>(),
           correctCells: noCells,
+          wrongCells: noCells,
           wordCells: null,
           flying: [
             {
@@ -220,6 +222,31 @@ describe('DragBoard motion', () => {
     await renderFrame('opponent', new Set(['2:1']), new Set(['2:1', '2:2']));
     expect(opponentWordSounds.playRelease).toHaveBeenCalledTimes(1);
     expect(opponentLetterSounds.playRelease).toHaveBeenCalledTimes(1);
+
+    await act(async () => root.unmount());
+  });
+
+  it('glows wrong cells red during judging', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        h(DragBoard, {
+          ...boardProps(),
+          wrongCells: new Set(['1:1']),
+        })
+      );
+    });
+
+    const glow = container.querySelector('.animate-judge-wrong');
+    expect(glow).not.toBeNull();
+    expect(glow?.getAttribute('stroke-width')).toBe('3');
+    expect(
+      container.querySelectorAll('.animate-judge-cell')
+    ).toHaveLength(0);
 
     await act(async () => root.unmount());
   });

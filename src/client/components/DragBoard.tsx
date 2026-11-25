@@ -39,6 +39,8 @@ type Props = {
   activeCells: ReadonlySet<string>;
   /** Cell keys glowing green after this turn's judging. */
   correctCells: ReadonlySet<string>;
+  /** Cell keys glowing red before wrong letters are reclaimed. */
+  wrongCells: ReadonlySet<string>;
   /** Cell keys of the one word currently glowing, if any. */
   wordCells: ReadonlySet<string> | null;
   /** Who owns the current judging frame, if judging. */
@@ -84,6 +86,9 @@ const openCellClass =
 const judgeCellClass =
   'animate-judge-cell fill-none stroke-emerald-500 ' +
   'dark:stroke-emerald-400';
+const judgeWrongClass =
+  'animate-judge-wrong fill-none stroke-rose-500 ' +
+  'dark:stroke-rose-400';
 const judgeWordClass =
   'animate-judge-word fill-none stroke-emerald-500 ' +
   'dark:stroke-emerald-400';
@@ -186,6 +191,7 @@ export const DragBoard = ({
   cursor,
   activeCells,
   correctCells,
+  wrongCells,
   wordCells,
   judgingSide = null,
   flying,
@@ -359,6 +365,18 @@ export const DragBoard = ({
                           height={CELL}
                           rx={10}
                           className={judgeCellClass}
+                          strokeWidth={3}
+                          pointerEvents="none"
+                        />
+                      )}
+                      {wrongCells.has(key) && (
+                        <rect
+                          x={x}
+                          y={y}
+                          width={CELL}
+                          height={CELL}
+                          rx={10}
+                          className={judgeWrongClass}
                           strokeWidth={3}
                           pointerEvents="none"
                         />
@@ -617,6 +635,7 @@ export const DragBoard = ({
     cursor,
     activeCells,
     correctCells,
+    wrongCells,
     wordCells,
     disabled,
     swapMode,

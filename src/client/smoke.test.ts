@@ -73,6 +73,7 @@ describe('ui smoke', () => {
         cursor: null,
         activeCells: new Set<string>(),
         correctCells: noCells,
+        wrongCells: noCells,
         wordCells: null,
         flying: [],
         dealing: [],
@@ -90,6 +91,7 @@ describe('ui smoke', () => {
         cursor: null,
         activeCells: new Set<string>(),
         correctCells: noCells,
+        wrongCells: noCells,
         wordCells: null,
         flying: [],
         dealing: [],
@@ -125,6 +127,7 @@ describe('ui smoke', () => {
         cursor: null,
         activeCells: new Set<string>(),
         correctCells: noCells,
+        wrongCells: noCells,
         wordCells: null,
         flying: [],
         dealing: [],
@@ -151,6 +154,7 @@ describe('ui smoke', () => {
         cursor: null,
         activeCells: new Set<string>(),
         correctCells: noCells,
+        wrongCells: noCells,
         wordCells: null,
         flying: [],
         dealing: [],
@@ -178,6 +182,7 @@ describe('ui smoke', () => {
         cursor: null,
         activeCells: new Set<string>(),
         correctCells: noCells,
+        wrongCells: noCells,
         wordCells: null,
         flying: [],
         dealing: [
@@ -214,6 +219,7 @@ describe('ui smoke', () => {
         cursor: null,
         activeCells: new Set<string>(),
         correctCells: noCells,
+        wrongCells: noCells,
         wordCells: null,
         flying: [
           {

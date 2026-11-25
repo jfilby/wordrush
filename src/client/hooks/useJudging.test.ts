@@ -55,11 +55,20 @@ const before: JudgingInput['before'] = {
 };
 
 describe('buildJudgingFrames', () => {
-  it('replays wrong letters, then correct cells, then each word', () => {
-    const frames = buildJudgingFrames({ response, before });
+  it('glows wrong letters red before reclaiming them', () => {
+    const withPlace = {
+      ...before,
+      letters: ['.X.', '...', '...'],
+    };
+    const frames = buildJudgingFrames({ response, before: withPlace });
 
-    expect(frames).toHaveLength(6);
-    expect(frames[0]?.flying).toEqual([
+    expect(frames).toHaveLength(7);
+    expect(frames[0]?.side).toBe('player');
+    expect(frames[0]?.letters[0]?.[1]).toBe('X');
+    expect(frames[0]?.wrong.has('0:1')).toBe(true);
+    expect(frames[0]?.flying).toEqual([]);
+    expect(frames[1]?.wrong.size).toBe(0);
+    expect(frames[1]?.flying).toEqual([
       {
         id: 'w1',
         letter: 'X',
@@ -68,14 +77,18 @@ describe('buildJudgingFrames', () => {
         toRack: true,
       },
     ]);
-    expect(frames[0]?.score).toBe(-1);
-    expect(frames[0]?.side).toBe('player');
+    expect(frames[1]?.score).toBe(-1);
+  });
+
+  it('replays correct cells and words after the wrong letters', () => {
+    const frames = buildJudgingFrames({ response, before });
+
     expect(frames[2]?.side).toBe('player');
-    expect(frames[1]?.score).toBe(0);
-    expect(frames[1]?.correct.has('0:0')).toBe(true);
-    expect(frames[2]?.word?.has('0:2')).toBe(true);
-    expect(frames[2]?.score).toBe(3);
-    expect(frames[3]?.dealing).toEqual([
+    expect(frames[2]?.score).toBe(0);
+    expect(frames[2]?.correct.has('0:0')).toBe(true);
+    expect(frames[3]?.word?.has('0:2')).toBe(true);
+    expect(frames[3]?.score).toBe(3);
+    expect(frames[4]?.dealing).toEqual([
       {
         id: 'ai-1:2',
         letter: 'E',
@@ -83,14 +96,14 @@ describe('buildJudgingFrames', () => {
         order: 0,
       },
     ]);
-    expect(frames[3]?.letters[1]?.[2]).toBe('.');
-    expect(frames[3]?.side).toBe('opponent');
-    expect(frames[5]?.side).toBe('opponent');
-    expect(frames[3]?.opponentScore).toBe(0);
-    expect(frames[4]?.letters).toEqual(response.letters);
-    expect(frames[4]?.opponentScore).toBe(1);
-    expect(frames[5]?.word?.has('1:0')).toBe(true);
-    expect(frames[5]?.opponentScore).toBe(4);
+    expect(frames[4]?.letters[1]?.[2]).toBe('.');
+    expect(frames[4]?.side).toBe('opponent');
+    expect(frames[6]?.side).toBe('opponent');
+    expect(frames[4]?.opponentScore).toBe(0);
+    expect(frames[5]?.letters).toEqual(response.letters);
+    expect(frames[5]?.opponentScore).toBe(1);
+    expect(frames[6]?.word?.has('1:0')).toBe(true);
+    expect(frames[6]?.opponentScore).toBe(4);
   });
 
   it('sends opponent letters off the board instead of to the rack', () => {
@@ -106,9 +119,12 @@ describe('buildJudgingFrames', () => {
     };
 
     const frames = buildJudgingFrames({ response: aiOnly, before });
-    expect(frames).toHaveLength(1);
-    expect(frames[0]?.flying[0]?.toRack).toBe(false);
-    expect(frames[0]?.opponentScore).toBe(-1);
+    expect(frames).toHaveLength(2);
+    expect(frames[0]?.wrong.has('2:0')).toBe(true);
+    expect(frames[0]?.letters[2]?.[0]).toBe('Q');
+    expect(frames[0]?.side).toBe('opponent');
+    expect(frames[1]?.flying[0]?.toRack).toBe(false);
+    expect(frames[1]?.opponentScore).toBe(-1);
   });
 
   it('stays idle when the response has no judging detail', () => {
@@ -148,7 +164,12 @@ describe('useJudging', () => {
       await act(async () => {
         root.render(createElement(Probe));
       });
-      expect(seen[0]?.flying).toHaveLength(1);
+      expect(seen[0]?.wrong.has('0:1')).toBe(true);
+      expect(seen[0]?.flying).toHaveLength(0);
+      await act(async () => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(seen.at(-1)?.flying).toHaveLength(1);
       await act(async () => {
         vi.advanceTimersByTime(700);
       });

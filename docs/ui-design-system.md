@@ -19,6 +19,7 @@ The palette is sampled from the WordRush logo: navy and orange.
   orange lift for primary actions.
 - `animate-rise` — short entrance animation for page content and alerts.
 - `animate-judge-cell` / `animate-judge-word` — pulsing green judging glows.
+- `animate-judge-wrong` — pulsing red glow on wrong letters before reclaim.
 - `animate-judge-score` — small pop when a score changes during judging.
 - Global `:focus-visible` outline and transparent tap highlight.
 - Reduced-motion fallback for animations and transitions.

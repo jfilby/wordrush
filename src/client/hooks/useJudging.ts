@@ -8,6 +8,7 @@ import {
 import type { CellPos } from '../../shared/crossword';
 import { EMPTY, cellKey } from '../../shared/crossword';
 
+const WRONG_GLOW_MS = 600;
 const WRONG_MS = 700;
 const DEAL_MS = 900;
 const CORRECT_MS = 650;
@@ -63,6 +64,8 @@ export type JudgingFrame = {
   score: number;
   opponentScore: number;
   correct: ReadonlySet<string>;
+  /** Cell keys glowing red before wrong letters are reclaimed. */
+  wrong: ReadonlySet<string>;
   word: ReadonlySet<string> | null;
   flying: readonly FlyingLetter[];
   dealing: readonly DealtLetter[];
@@ -80,6 +83,23 @@ const clearCells = (
     const line = rows[cell.row];
     if (line === undefined) continue;
     rows[cell.row] = line.slice(0, cell.col) + EMPTY + line.slice(cell.col + 1);
+  }
+  return rows;
+};
+
+/** Puts reclaimed letters back on the grid for the red glow beat. */
+const withWrongLetters = (
+  letters: readonly string[],
+  wrong: Judgement['wrong']
+): string[] => {
+  const rows = [...letters];
+  for (const item of wrong) {
+    const line = rows[item.pos.row];
+    if (line === undefined) continue;
+    rows[item.pos.row] =
+      line.slice(0, item.pos.col) +
+      item.letter +
+      line.slice(item.pos.col + 1);
   }
   return rows;
 };
@@ -131,6 +151,19 @@ export const buildJudgingFrames = ({
   let aiScore = before.opponentScore;
 
   if (human.wrong.length > 0) {
+    frames.push({
+      durationMs: WRONG_GLOW_MS,
+      side: 'player',
+      letters: [...before.letters],
+      rack: rackBefore,
+      score: before.score,
+      opponentScore: before.opponentScore,
+      correct: noGlow,
+      wrong: keys(human.wrong.map((item) => item.pos)),
+      word: null,
+      flying: [],
+      dealing: [],
+    });
     humanScore -= human.wrong.length;
     frames.push({
       durationMs: WRONG_MS,
@@ -140,6 +173,7 @@ export const buildJudgingFrames = ({
       score: humanScore,
       opponentScore: before.opponentScore,
       correct: noGlow,
+      wrong: noGlow,
       word: null,
       flying: flyers(human.wrong, true),
       dealing: [],
@@ -155,6 +189,7 @@ export const buildJudgingFrames = ({
       score: human.words.length > 0 ? humanScore : response.score,
       opponentScore: before.opponentScore,
       correct: keys(human.correct),
+      wrong: noGlow,
       word: null,
       flying: [],
       dealing: [],
@@ -169,6 +204,7 @@ export const buildJudgingFrames = ({
         score: humanScore,
         opponentScore: before.opponentScore,
         correct: keys(human.correct),
+        wrong: noGlow,
         word: keys(word.cells),
         flying: [],
         dealing: [],
@@ -177,6 +213,19 @@ export const buildJudgingFrames = ({
   }
 
   if (ai.wrong.length > 0) {
+    frames.push({
+      durationMs: WRONG_GLOW_MS,
+      side: 'opponent',
+      letters: withWrongLetters(board, ai.wrong),
+      rack: rackAfter,
+      score: response.score,
+      opponentScore: before.opponentScore,
+      correct: noGlow,
+      wrong: keys(ai.wrong.map((item) => item.pos)),
+      word: null,
+      flying: [],
+      dealing: [],
+    });
     aiScore -= ai.wrong.length;
     frames.push({
       durationMs: WRONG_MS,
@@ -186,6 +235,7 @@ export const buildJudgingFrames = ({
       score: response.score,
       opponentScore: aiScore,
       correct: noGlow,
+      wrong: noGlow,
       word: null,
       flying: flyers(ai.wrong, false),
       dealing: [],
@@ -200,6 +250,7 @@ export const buildJudgingFrames = ({
       score: response.score,
       opponentScore: aiScore,
       correct: noGlow,
+      wrong: noGlow,
       word: null,
       flying: [],
       dealing: dealtLetters(ai.correct, finalBoard),
@@ -215,6 +266,7 @@ export const buildJudgingFrames = ({
       score: response.score,
       opponentScore: ai.words.length > 0 ? aiScore : response.opponent.score,
       correct: keys(ai.correct),
+      wrong: noGlow,
       word: null,
       flying: [],
       dealing: [],
@@ -229,6 +281,7 @@ export const buildJudgingFrames = ({
         score: response.score,
         opponentScore: aiScore,
         correct: keys(ai.correct),
+        wrong: noGlow,
         word: keys(word.cells),
         flying: [],
         dealing: [],
