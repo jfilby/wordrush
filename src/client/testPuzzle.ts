@@ -5,7 +5,7 @@ export const testPuzzleSpec: PuzzleSpec = {
   title: 'Small Talk',
   author: 'WordRush',
   difficulty: 'easy',
-  rows: ['#BAD#', 'MONEY', 'EAGLE', 'TREAT', '#DRY#'],
+  rows: ['#BAD##', 'MONEY#', 'EAGLE#', 'TREAT#', '#DRY##', '####ON'],
   clues: {
     across: {
       1: 'Not good',
@@ -13,6 +13,7 @@ export const testPuzzleSpec: PuzzleSpec = {
       6: 'Bird on the U.S. seal',
       7: 'Give someone a snack, say',
       8: 'Like a desert',
+      9: 'Switched on',
     },
     down: {
       1: 'Plank, or a committee',

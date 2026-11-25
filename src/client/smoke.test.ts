@@ -242,6 +242,6 @@ describe('ui smoke', () => {
         onReturnTile: noop,
       })
     );
-    expect(markup).toContain('to="281 378"');
+    expect(markup).toContain('to="315 446"');
   });
 });

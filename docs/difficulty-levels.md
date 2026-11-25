@@ -4,7 +4,7 @@
 
 Each post offers all three difficulty levels:
 
-- **Easy** — 5x5 grid.
+- **Easy** — 6x6 grid.
 - **Medium** — 7x7 grid.
 - **Hard** — 9x9 grid.
 
@@ -20,6 +20,8 @@ Everyone playing the same difficulty in a post gets the same puzzle.
 Each `PuzzleSpec` carries a `difficulty`; the value is copied to `PuzzleView`
 so the client can label the puzzle and active button. The grid dimension stays
 derived from `rows.length`; `GRID_SIZES` is only used for validation and tests.
+`buildCrossword` rejects grids smaller than 6x6 and grids with a fully
+blocked row or column. Every row and column must contain a playable cell.
 
 ## Deterministic selection
 

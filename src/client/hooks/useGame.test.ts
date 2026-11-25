@@ -12,15 +12,29 @@ import {
 } from '../../shared/crossword';
 import { useGame } from './useGame';
 
+const board = (...rows: string[]): string[] => [
+  ...rows.map((row) => row.padEnd(6, '#')),
+  '###..#',
+  '####..',
+  '##..##',
+].slice(0, 6);
+
 const spec: PuzzleSpec = {
   id: 'test',
   title: 'Test',
   author: 'Test',
   difficulty: 'easy',
-  rows: ['CAT', 'ARE', 'TEA'],
+  rows: ['CAT###', 'ARE###', 'TEA###', '###ON#', '####IN', '##UP##'],
   clues: {
-    across: { 1: 'Feline', 4: 'Exist', 5: 'Brewed drink' },
-    down: { 1: 'Feline', 2: 'Exist', 3: 'Brewed drink' },
+    across: {
+      1: 'Feline',
+      4: 'Exist',
+      5: 'Brewed drink',
+      6: 'Pair',
+      8: 'At home',
+      9: 'Up',
+    },
+    down: { 1: 'Feline', 2: 'Exist', 3: 'Brewed drink', 7: 'Before' },
   },
 };
 const crossword = buildCrossword(spec);
@@ -105,7 +119,7 @@ describe('useGame', () => {
       type: 'game',
       difficulty: 'easy',
       puzzle: toPuzzleView(crossword),
-      letters: ['...', '...', '...'],
+      letters: board('...', '...', '...'),
       rack: makeRack(),
       pileCount: 3,
       turn: 1,
@@ -330,31 +344,49 @@ describe('useGame', () => {
       await game?.endTurn();
     });
     expect(game?.score).toBe(2);
-    expect(turns[1]?.letters).toEqual(['CA.', '...', '...']);
+    expect(turns[1]?.letters).toEqual(board('CA.', '...', '...'));
   });
 
   it('submits only after the last turn is judged', async () => {
-    loaded.rack = Array.from({ length: 9 }, (_, index) => ({
+    loaded.rack = Array.from({ length: 15 }, (_, index) => ({
       id: `tile-${index}`,
       letter: 'A',
     }));
+    const fullBoard = [
+      'AAA###',
+      'AAA###',
+      'AAA###',
+      '###AA#',
+      '####AA',
+      '##AA##',
+    ];
     await act(async () => {
       root.render(createElement(Probe));
     });
     await settle();
 
+    const cells: CellPos[] = [];
     for (let row = 0; row < 3; row += 1) {
-      for (let col = 0; col < 3; col += 1) {
-        act(() => game?.placeTile(`tile-${row * 3 + col}`, { row, col }));
-      }
+      for (let col = 0; col < 3; col += 1) cells.push({ row, col });
     }
-    expect(game?.letters).toEqual(['AAA', 'AAA', 'AAA']);
+    cells.push(
+      { row: 3, col: 3 },
+      { row: 3, col: 4 },
+      { row: 4, col: 4 },
+      { row: 4, col: 5 },
+      { row: 5, col: 2 },
+      { row: 5, col: 3 }
+    );
+    cells.forEach((pos, index) => {
+      act(() => game?.placeTile(`tile-${index}`, pos));
+    });
+    expect(game?.letters).toEqual(fullBoard);
     expect(submits).toHaveLength(0);
 
     await act(async () => {
       await game?.endTurn();
     });
-    expect(submits).toEqual([['AAA', 'AAA', 'AAA']]);
+    expect(submits).toEqual([fullBoard]);
   });
 
   it('locks letters that were judged at the end of a turn', async () => {
@@ -427,7 +459,7 @@ describe('useGame', () => {
       .mocked(fetch)
       .mock.calls.find(([input]) => String(input).endsWith('/api/game/turn'));
     expect(String(turn?.[1]?.body)).toContain('"difficulty":"easy"');
-    expect(turns.at(-1)?.letters).toEqual(['C..', '...', '...']);
+    expect(turns.at(-1)?.letters).toEqual(board('C..', '...', '...'));
   });
 
   it('waits for an in-flight save before ending the turn', async () => {

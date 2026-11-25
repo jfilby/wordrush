@@ -3,7 +3,7 @@ import type { PuzzleSpec } from '../../shared/crossword';
 /**
  * Hand-authored grids grouped by difficulty. Every answer is a common,
  * cluable word. Build-time validation in `core/puzzles.ts` rejects
- * numbering mistakes. Easy is 5x5, medium 7x7, hard 9x9.
+ * numbering mistakes. Easy is 6x6, medium 7x7, hard 9x9.
  */
 export const PUZZLES: readonly PuzzleSpec[] = [
   {
@@ -11,7 +11,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
     title: 'Small Talk',
     author: 'WordRush',
     difficulty: 'easy',
-    rows: ['#BAD#', 'MONEY', 'EAGLE', 'TREAT', '#DRY#'],
+    rows: ['#BAD##', 'MONEY#', 'EAGLE#', 'TREAT#', '#DRY##', '####ON'],
     clues: {
       across: {
         1: 'Not good',
@@ -19,6 +19,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
         6: 'Bird on the U.S. seal',
         7: 'Give someone a snack, say',
         8: 'Like a desert',
+         9: 'Switched on',
       },
       down: {
         1: 'Plank, or a committee',
@@ -34,7 +35,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
     title: 'Pearl Dive',
     author: 'WordRush',
     difficulty: 'easy',
-    rows: ['#MET#', 'PEARL', 'ARGUE', 'YIELD', '#TRY#'],
+    rows: ['#MET##', 'PEARL#', 'ARGUE#', 'YIELD#', '#TRY##', '####UP'],
     clues: {
       across: {
         1: 'Bumped into',
@@ -42,6 +43,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
         6: 'Disagree loudly',
         7: 'Give way',
         8: 'Give it a shot',
+         9: 'Opposite of down',
       },
       down: {
         1: 'Deserve',
@@ -57,7 +59,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
     title: 'Eye Contact',
     author: 'WordRush',
     difficulty: 'easy',
-    rows: ['#EYE#', 'CLOSE', 'ABUSE', 'TOTAL', '#WHY#'],
+    rows: ['#EYE##', 'CLOSE#', 'ABUSE#', 'TOTAL#', '#WHY##', '####IN'],
     clues: {
       across: {
         1: 'It sees',
@@ -65,6 +67,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
         6: 'Mistreat',
         7: 'Whole',
         8: 'Question word',
+         9: 'At home',
       },
       down: {
         1: 'Arm joint',
@@ -80,7 +83,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
     title: 'Final Ten',
     author: 'WordRush',
     difficulty: 'easy',
-    rows: ['#PUT#', 'FINAL', 'ALIKE', 'NOTED', '#TEN#'],
+    rows: ['#PUT##', 'FINAL#', 'ALIKE#', 'NOTED#', '#TEN##', '####TO'],
     clues: {
       across: {
         1: 'Place',
@@ -88,6 +91,7 @@ export const PUZZLES: readonly PuzzleSpec[] = [
         6: 'Similar',
         7: 'Seen or famous',
         8: 'Half of twenty',
+         9: 'Toward',
       },
       down: {
         1: 'Person flying a plane',

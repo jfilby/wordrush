@@ -69,7 +69,15 @@ const fail = (id: string, message: string): never => {
 
 export const buildCrossword = (spec: PuzzleSpec): Crossword => {
   const size = spec.rows.length;
-  if (size < 3) fail(spec.id, 'grid must be at least 3x3');
+  if (size < 6) fail(spec.id, 'grid must be at least 6x6');
+  const unusableRow = spec.rows.some((row) =>
+    [...row].every((char) => char === BLOCK)
+  );
+  if (unusableRow) fail(spec.id, 'grid has an unusable row');
+  const unusableColumn = Array.from({ length: size }, (_, col) =>
+    spec.rows.every((row) => row[col] === BLOCK)
+  ).some(Boolean);
+  if (unusableColumn) fail(spec.id, 'grid has an unusable column');
 
   const grid = spec.rows.map((row, index) => {
     if (row.length !== size) {
@@ -266,7 +274,8 @@ export const entryCorrect = (
   crossword: Crossword,
   letters: LetterGrid,
   entry: EntryView
-): boolean => entry.cells.every((cell) => cellCorrect(crossword, letters, cell));
+): boolean =>
+  entry.cells.every((cell) => cellCorrect(crossword, letters, cell));
 
 /** White cells already holding their solution letter. */
 export const correctCells = (

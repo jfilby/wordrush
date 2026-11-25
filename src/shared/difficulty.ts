@@ -5,7 +5,7 @@ export type Difficulty = (typeof DIFFICULTIES)[number];
 
 /** Expected grid dimension for each tier. */
 export const GRID_SIZES: Readonly<Record<Difficulty, number>> = {
-  easy: 5,
+  easy: 6,
   medium: 7,
   hard: 9,
 };

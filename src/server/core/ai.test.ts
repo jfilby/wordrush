@@ -8,13 +8,29 @@ import {
 } from '../../shared/crossword';
 import { takeAiTurn } from './ai';
 
+const grid = (...rows: string[]): string[] => {
+  const padded = rows.map((row) => row.padEnd(6, '#'));
+  if (padded.length >= 6) return padded;
+  return [
+    '#####X',
+    `${padded[1]?.slice(0, 5) ?? '#####'}X`,
+    `${padded[2]?.slice(0, 5) ?? '#####'}X`,
+    padded[3] ?? '######',
+    '#####X',
+    '#####X',
+  ];
+};
+
 const crossword = buildCrossword({
   id: 'ai-test',
   title: 'AI test',
   author: 'Tester',
   difficulty: 'easy',
-  rows: ['#####', 'ABCDE', '#####', 'FGHIJ', '#####'],
-  clues: { across: { 1: 'First', 2: 'Second' }, down: {} },
+  rows: grid('#####', 'ABCDE', '#####', 'FGHIJ', '#####'),
+  clues: {
+    across: { 2: 'First', 3: 'Second' },
+    down: { 1: 'Test', 4: 'Test' },
+  },
 } satisfies PuzzleSpec);
 
 const shortCrossword = buildCrossword({
@@ -22,8 +38,8 @@ const shortCrossword = buildCrossword({
   title: 'AI short',
   author: 'Tester',
   difficulty: 'easy',
-  rows: ['#####', 'ABCD#', '#####', 'FGHIJ', '#####'],
-  clues: { across: { 1: 'Four', 2: 'Five' }, down: {} },
+  rows: grid('#####', 'ABCD#', '#####', 'FGHIJ', '#####'),
+  clues: { across: { 2: 'Four', 3: 'Five' }, down: { 1: 'Test', 4: 'Test' } },
 } satisfies PuzzleSpec);
 
 const doubleCrossword = buildCrossword({
@@ -31,8 +47,11 @@ const doubleCrossword = buildCrossword({
   title: 'AI double',
   author: 'Tester',
   difficulty: 'easy',
-  rows: ['#####', 'ABCDE', '#####', 'EDCBA', '#####'],
-  clues: { across: { 1: 'Forward', 2: 'Reverse' }, down: {} },
+  rows: grid('#####', 'ABCDE', '#####', 'EDCBA', '#####'),
+  clues: {
+    across: { 2: 'Forward', 3: 'Reverse' },
+    down: { 1: 'Test', 4: 'Test' },
+  },
 } satisfies PuzzleSpec);
 
 const crossedCrossword = buildCrossword({
@@ -40,10 +59,10 @@ const crossedCrossword = buildCrossword({
   title: 'AI crossed',
   author: 'Tester',
   difficulty: 'easy',
-  rows: ['######', '#ABC##', '###D##', '###E##', '#HIFJ#', '###G##'],
+  rows: ['#####X', 'XABC#X', '###D#X', '###E#X', '#HIFJX', '###G#X'],
   clues: {
-    across: { 1: 'Short', 3: 'Other' },
-    down: { 2: 'Long' },
+    across: { 2: 'Short', 4: 'Other' },
+    down: { 1: 'Long', 3: 'Test' },
   },
 } satisfies PuzzleSpec);
 
@@ -64,8 +83,6 @@ const seededRandom = (): (() => number) => {
     return state / 4294967296;
   };
 };
-
-const grid = (...rows: string[]): string[] => rows;
 
 type TurnParams = {
   crossword: Crossword;
@@ -92,9 +109,9 @@ describe('takeAiTurn', () => {
       random: seededRandom(),
     });
 
-    expect(move.placed).toBe(5);
-    expect(move.completed).toBe(1);
-    expect(move.rack).toHaveLength(0);
+    expect(move.placed).toBe(4);
+    expect(move.completed).toBe(0);
+    expect(move.rack).toHaveLength(1);
     expect(rack).toHaveLength(5);
   });
 
@@ -124,7 +141,7 @@ describe('takeAiTurn', () => {
   it('does not let chance choose the turn size', () => {
     const letters = grid(
       '#####',
-      'A..D#',
+      'AB.D#',
       '#####',
       'F..IJ',
       '#####'
@@ -190,23 +207,22 @@ describe('takeAiTurn', () => {
 
   it('scores even when a completion leaves a longer one-gap word', () => {
     const letters = grid(
-      '######',
-      '#AB.##',
-      '###D##',
-      '###E##',
-      '#..F.#',
-      '###.##'
+      '#####X',
+      'XAB.#X',
+      '###D#X',
+      '###E#X',
+      '#HIFJX',
+      '###.#X'
     );
     const move = takeTurn({
       crossword: crossedCrossword,
       letters,
-      rack: rackOf('C', 'H'),
+      rack: rackOf('C'),
       random: seededRandom(),
     });
 
-    expect(move.placed).toBe(2);
+    expect(move.placed).toBe(1);
     expect(move.letters[1]?.[3]).toBe('C');
-    expect(move.letters[4]?.[1]).toBe('H');
     expect(move.letters[5]?.[3]).toBe('.');
   });
 
