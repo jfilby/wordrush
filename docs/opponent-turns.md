@@ -83,8 +83,10 @@ turns and chooses the best-scoring count and placements:
 
 Blocking and denial are weighted secondary terms, never hard rejections. The
 AI still takes its own scoring opportunities instead of blocking every shared
-word. Sampling keeps the search bounded; the scoring function is pure and its
-random source is injectable so tests are deterministic.
+word. If its rack is empty when its turn starts, it draws its share from the
+pile before moving; that draw serves as its refill. Sampling keeps the search
+bounded; the scoring function is pure and its random source is injectable so
+tests are deterministic.
 
 The AI is never added to the leaderboard and never receives a solve time. Its
 username, score, turn, and last move summary are exposed as `opponent` on the

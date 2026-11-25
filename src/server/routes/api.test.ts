@@ -752,6 +752,24 @@ describe('game API', () => {
     expect((await getGame()).opponent).toEqual(ended.opponent);
   });
 
+  it('draws into an empty AI rack before its turn', async () => {
+    const game = await getGame();
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('inventory', JSON.stringify(['A', 'B', 'C', 'D', 'E', 'F', 'G']));
+    issueRack('u1', []);
+    issueRack('wordrush-ai', []);
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: game.letters,
+      rack: [],
+    });
+
+    const move = ended.opponent.lastMove;
+    if (!move) throw new Error('AI did not move');
+    expect(move.placed).toBeGreaterThan(0);
+  });
+
   it('keeps AI and player scores independent on a shared board', async () => {
     const game = await getGame();
     const white = puzzle.cells.find((cell) => !cell.block);

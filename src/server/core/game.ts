@@ -921,6 +921,16 @@ const judgeTurn = async (params: {
     plan.opponent
   );
   board = ai.board;
+  let aiPreDealt = ai.dealt;
+  if (ai.rack.length === 0 && board.inventory.length > 0) {
+    const draw = drawInventory(
+      board.inventory,
+      Math.min(plan.opponent, RACK_SIZE)
+    );
+    ai.rack = draw.letters.map(makeTile);
+    board = { ...board, inventory: draw.remaining };
+    aiPreDealt = true;
+  }
   const move = takeAiTurn({
     crossword: puzzle,
     letters: board.letters,
@@ -943,7 +953,7 @@ const judgeTurn = async (params: {
     playerId: AI_ID,
     misses: missesNumber(ai.stored.misses),
     storedScore: scoreNumber(ai.stored.score),
-    drawCount: ai.dealt ? 0 : plan.opponent,
+    drawCount: aiPreDealt ? 0 : plan.opponent,
   });
   board = judgedAi.board;
   const aiTurn = (positiveNumber(ai.stored.turn) ?? 1) + 1;
