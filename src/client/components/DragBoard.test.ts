@@ -293,4 +293,37 @@ describe('DragBoard motion', () => {
 
     await act(async () => root.unmount());
   });
+
+  it('matches tile child structure across rack and grid', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const letters = [...emptyGrid(puzzle)];
+    letters[1] = `.A${(letters[1] ?? '').slice(2)}`;
+
+    await act(async () => {
+      root.render(
+        h(
+          DragBoard,
+          boardProps({
+            letters,
+            rack: [{ id: 'tile-rack', letter: 'B' }],
+            placements: { '1:1': 'tile-board' },
+            disabled: false,
+          })
+        )
+      );
+    });
+
+    const structure = (id: string) =>
+      [...(container.querySelector(`[id="${id}"]`)?.children ?? [])].map(
+        (node) => node.tagName.toLowerCase()
+      );
+    const onBoard = structure('tile-board');
+    expect(onBoard).toEqual(['rect', 'rect', 'text']);
+    expect(structure('tile-rack')).toEqual(onBoard);
+
+    await act(async () => root.unmount());
+  });
 });

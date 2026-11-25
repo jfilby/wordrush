@@ -451,6 +451,17 @@ export const DragBoard = ({
                     opacity={placedThisTurn ? 1 : 0}
                     filter={placedThisTurn ? 'url(#tile-shadow)' : undefined}
                   />
+                  {/* Dragology matches tile children by index across
+                      rack and grid states, so both need this slot. */}
+                  <rect
+                    width={CELL}
+                    height={CELL}
+                    rx={12}
+                    className={selectedRackClass}
+                    strokeWidth={3}
+                    opacity={0}
+                    pointerEvents="none"
+                  />
                   <text
                     x={CELL / 2}
                     y={CELL / 2}
