@@ -429,7 +429,7 @@ describe('game API', () => {
 
     expect(game.type).toBe('game');
     expect(game.puzzle.id).toBe('small-talk');
-    expect(game.puzzle.entries).toHaveLength(11);
+    expect(game.puzzle.entries).toHaveLength(12);
     expect(JSON.stringify(game)).not.toContain(puzzle.solution.join(''));
     expect(game.letters).toHaveLength(6);
     expect(game.rack).toHaveLength(5);
@@ -654,7 +654,7 @@ describe('game API', () => {
     const game = await getGame();
     const across = puzzle.entries.find((entry) => entry.key === 'across-1');
     if (!across) throw new Error('entry missing');
-    // Keep the AI away from BAD so the human completes it.
+    // Keep the AI away from CAT so the human completes it.
     const ai = mock.hashes.get(AI_KEY) ?? new Map<string, string>();
     ai.set(
       'rack',
@@ -694,7 +694,7 @@ describe('game API', () => {
       letters,
       rack: [],
     });
-    // Three letters (+3) plus the completed BAD entry (+3).
+    // Three letters (+3) plus the completed CAT entry (+3).
     expect(complete).toMatchObject({ score: 6, delta: 4, returned: 0 });
     expect(complete.letters[last.row]?.[last.col]).toBe(answerAt(last));
 
@@ -935,11 +935,11 @@ describe('game API', () => {
   it('deals the last letter to the next player', async () => {
     await getGame();
     const almost = [...puzzle.solution];
-    almost[0] = '#.AD##';
+    almost[0] = 'CA.###';
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
     board.set('letters', JSON.stringify(almost));
-    board.set('inventory', JSON.stringify(['B']));
+    board.set('inventory', JSON.stringify(['T']));
     issueRack('u1', []);
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {
@@ -947,7 +947,7 @@ describe('game API', () => {
       rack: [],
     });
 
-    expect(ended.rack.map((tile) => tile.letter)).toEqual(['B']);
+    expect(ended.rack.map((tile) => tile.letter)).toEqual(['T']);
     expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual([]);
   });
 
@@ -976,7 +976,7 @@ describe('game API', () => {
   it('splits a small pile evenly between both players', async () => {
     await getGame();
     const almost = [...puzzle.solution];
-    almost[0] = '#B..##';
+    almost[0] = 'C..###';
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
     board.set('letters', JSON.stringify(almost));
@@ -1112,11 +1112,11 @@ describe('game API', () => {
   it('gives the AI its final turn when the board is completed', async () => {
     await getGame();
     const almost = [...puzzle.solution];
-    almost[0] = '#.AD##';
+    almost[0] = 'CA.###';
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
     board.set('letters', JSON.stringify(almost));
-    issueRack('u1', makeTiles(['B'], 'final'));
+    issueRack('u1', makeTiles(['T'], 'final'));
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters: puzzle.solution,
