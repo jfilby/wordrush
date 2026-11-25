@@ -914,7 +914,7 @@ describe('game API', () => {
     expect((await getGame()).score).toBe(2);
   });
 
-  it('keeps the last letters in the shared inventory', async () => {
+  it('deals the last letter to the next player', async () => {
     await getGame();
     const almost = [...puzzle.solution];
     almost[0] = '#.AD#';
@@ -929,8 +929,8 @@ describe('game API', () => {
       rack: [],
     });
 
-    expect(ended.rack).toEqual([]);
-    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual(['B']);
+    expect(ended.rack.map((tile) => tile.letter)).toEqual(['B']);
+    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual([]);
   });
 
   it('shares one letter inventory between player and AI', async () => {
@@ -955,14 +955,14 @@ describe('game API', () => {
     );
   });
 
-  it('keeps a small pile rather than dealing it out', async () => {
+  it('splits a small pile evenly between both players', async () => {
     await getGame();
     const almost = [...puzzle.solution];
     almost[0] = '#B..#';
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
     board.set('letters', JSON.stringify(almost));
-    board.set('inventory', JSON.stringify(['A', 'D']));
+    board.set('inventory', JSON.stringify(['A', 'Z']));
     issueRack('u1', []);
 
     const ended = await postJson<EndTurnResponse>('/game/turn', {
@@ -970,11 +970,14 @@ describe('game API', () => {
       rack: [],
     });
 
-    expect(ended.rack).toEqual([]);
-    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual(['A', 'D']);
+    expect(ended.rack.map((tile) => tile.letter)).toEqual(['A']);
+    const aiHash = mock.hashes.get(AI_KEY);
+    if (!aiHash) throw new Error('AI attempt missing');
+    expect(JSON.parse(aiHash.get('rack') ?? '[]')).toHaveLength(1);
+    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual([]);
   });
 
-  it('deals five letters while keeping four in the pile', async () => {
+  it('leaves an odd letter in the pile when racks are equal', async () => {
     const game = await getGame();
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
@@ -986,66 +989,72 @@ describe('game API', () => {
       rack: [],
     });
 
-    expect(ended.rack).toHaveLength(5);
-    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual(
-      Array(4).fill('Z')
-    );
+    expect(ended.rack).toHaveLength(4);
+    const aiHash = mock.hashes.get(AI_KEY);
+    if (!aiHash) throw new Error('AI attempt missing');
+    expect(JSON.parse(aiHash.get('rack') ?? '[]')).toHaveLength(4);
+    expect(JSON.parse(board.get('inventory') ?? '[]')).toHaveLength(1);
   });
 
-  it('leaves the reserve when fewer letters are needed', async () => {
-    const game = await getGame();
-    const board = mock.hashes.get(BOARD_KEY);
-    if (!board) throw new Error('board missing');
-    board.set('inventory', JSON.stringify(Array(6).fill('Z')));
-    issueRack('u1', []);
-
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: [],
-    });
-
-    expect(ended.rack).toHaveLength(2);
-    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual(
-      Array(4).fill('Z')
-    );
-  });
-
-  it('stops dealing when only the reserve remains', async () => {
-    const game = await getGame();
-    const board = mock.hashes.get(BOARD_KEY);
-    if (!board) throw new Error('board missing');
-    board.set('inventory', JSON.stringify(Array(4).fill('Z')));
-    issueRack('u1', []);
-
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: [],
-    });
-
-    expect(ended.rack).toEqual([]);
-    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual(
-      Array(4).fill('Z')
-    );
-  });
-
-  it('applies the reserve to the AI as well', async () => {
+  it('gives the odd letter to the player with fewer letters', async () => {
     const game = await getGame();
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
     board.set('inventory', JSON.stringify(Array(7).fill('Z')));
-    issueRack('wordrush-ai', []);
+    issueRack('wordrush-ai', makeTiles(['V', 'V', 'V', 'V', 'V'], 'ai'));
+    issueRack('u1', []);
 
-    await postJson<EndTurnResponse>('/game/turn', {
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
       letters: game.letters,
-      rack: game.rack,
+      rack: [],
     });
 
+    expect(ended.rack).toHaveLength(4);
     const aiHash = mock.hashes.get(AI_KEY);
     if (!aiHash) throw new Error('AI attempt missing');
-    expect(JSON.parse(aiHash.get('rack') ?? '[]')).toHaveLength(3);
-    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual(
-      Array(4).fill('Z')
-    );
+    expect(JSON.parse(aiHash.get('rack') ?? '[]')).toHaveLength(5);
+    expect(JSON.parse(board.get('inventory') ?? '[]')).toHaveLength(3);
+  });
+
+  it('splits six and four letters into equal shares', async () => {
+    for (const size of [6, 4]) {
+      const game = await getGame();
+      const board = mock.hashes.get(BOARD_KEY);
+      if (!board) throw new Error('board missing');
+      board.set('inventory', JSON.stringify(Array(size).fill('Z')));
+      issueRack('u1', []);
+      issueRack('wordrush-ai', []);
+
+      const ended = await postJson<EndTurnResponse>('/game/turn', {
+        letters: game.letters,
+        rack: [],
+      });
+
+      expect(ended.rack).toHaveLength(size / 2);
+      const aiHash = mock.hashes.get(AI_KEY);
+      if (!aiHash) throw new Error('AI attempt missing');
+      expect(JSON.parse(aiHash.get('rack') ?? '[]')).toHaveLength(size / 2);
+      expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual([]);
+    }
+  });
+
+  it('deals five each when the pile has ten letters', async () => {
+    const game = await getGame();
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('inventory', JSON.stringify(Array(10).fill('Z')));
+    issueRack('u1', []);
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: game.letters,
+      rack: [],
+    });
+
+    expect(ended.rack).toHaveLength(5);
+    const aiHash = mock.hashes.get(AI_KEY);
+    if (!aiHash) throw new Error('AI attempt missing');
+    expect(JSON.parse(aiHash.get('rack') ?? '[]')).toHaveLength(5);
+    expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual([]);
   });
 
   it('restarts an attempt without clearing leaderboard scores', async () => {

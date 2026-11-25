@@ -19,9 +19,11 @@ The committed grid lives in a shared Redis hash:
 
 Both players draw their starting rack and every refill from this one pool, so
 the number of tiles in play can never exceed the number of empty squares. A
-deal gives a player up to five letters but never takes the pool below four,
-so the last four letters stay available to both players. A player may also swap
-unplaced rack tiles: the selected letters return to the pool after
+deal gives a player up to five letters. Once fewer than ten remain, the pool
+is split evenly between the two players; an odd letter goes to whoever holds
+fewer tiles, and stays in the pool when the racks are level. A single letter
+goes to the next player dealt to. A player may also
+swap unplaced rack tiles: the selected letters return to the pool after
 replacements are drawn. A wrong letter goes back to the player who
 placed it. A square that already has a letter is locked: tiles can only be
 dropped on empty squares, and the server ignores any attempt to replace a

@@ -315,18 +315,45 @@ const initialInventory = (puzzle: Crossword, letters: LetterGrid): string[] => {
   return drawRack(puzzle, letters, needed.length);
 };
 
-const MAX_DEAL = 5;
-const PILE_RESERVE = 4;
+const DEAL_LIMIT = 5;
+const EVEN_SPLIT_BELOW = 10;
 
-/**
- * Deals from the shared pile without dipping below its reserve.
- */
+type DealPlan = { player: number; opponent: number };
+
+/** Splits a dwindling pile evenly; the short rack takes the odd letter. */
+const planDeal = (
+  pile: number,
+  playerRack: number,
+  opponentRack: number
+): DealPlan => {
+  if (pile >= EVEN_SPLIT_BELOW) {
+    return { player: DEAL_LIMIT, opponent: DEAL_LIMIT };
+  }
+  if (pile === 1) {
+    return playerRack >= RACK_SIZE
+      ? { player: 0, opponent: 1 }
+      : { player: 1, opponent: 0 };
+  }
+  const share = Math.floor(pile / 2);
+  const odd = pile % 2 === 1;
+  return {
+    player: Math.min(
+      DEAL_LIMIT,
+      share + (odd && playerRack < opponentRack ? 1 : 0)
+    ),
+    opponent: Math.min(
+      DEAL_LIMIT,
+      share + (odd && opponentRack < playerRack ? 1 : 0)
+    ),
+  };
+};
+
+/** Deals from the shared pile, capped at five letters. */
 const drawInventory = (
   inventory: readonly string[],
   count: number
 ): { letters: string[]; remaining: string[] } => {
-  const spare = Math.max(0, inventory.length - PILE_RESERVE);
-  const limit = Math.min(Math.max(0, count), MAX_DEAL, spare);
+  const limit = Math.min(Math.max(0, count), DEAL_LIMIT);
   const taken = inventory.slice(0, limit);
   return { letters: taken, remaining: inventory.slice(taken.length) };
 };
@@ -440,7 +467,8 @@ export const loadAttempt = async (
   const storedRack = parseRack(stored.rack);
   let rack = storedRack;
   if (rack === null) {
-    const draw = drawInventory(board.inventory, RACK_SIZE);
+    const count = planDeal(board.inventory.length, 0, 0).player;
+    const draw = drawInventory(board.inventory, count);
     rack = draw.letters.map(makeTile);
     board = { ...board, inventory: draw.remaining };
     await saveBoard(postId, difficulty, board);
@@ -601,10 +629,11 @@ const updateCompleters = (
 const refillRack = (
   rack: readonly RackTile[],
   returned: readonly RackTile[],
-  inventory: readonly string[]
+  inventory: readonly string[],
+  drawCount?: number
 ): { rack: RackTile[]; inventory: string[] } => {
   const room = Math.max(0, RACK_SIZE - rack.length - returned.length);
-  const draw = drawInventory(inventory, room);
+  const draw = drawInventory(inventory, Math.min(room, drawCount ?? room));
   return {
     rack: [...rack, ...returned, ...draw.letters.map(makeTile)].slice(
       0,
@@ -691,6 +720,7 @@ const judgeMove = (params: {
   playerId: string;
   misses: number;
   storedScore: number;
+  drawCount?: number;
 }): {
   board: Board;
   rack: RackTile[];
@@ -710,6 +740,7 @@ const judgeMove = (params: {
     playerId,
     misses,
     storedScore,
+    drawCount,
   } = params;
   const applied = applyPlacements(board, letters, playerId);
   const judged = reclaimWrongLetters(puzzle, applied.letters, placements);
@@ -722,7 +753,12 @@ const judgeMove = (params: {
     board.completers,
     playerId
   );
-  const refill = refillRack(rack, judged.returned, board.inventory);
+  const refill = refillRack(
+    rack,
+    judged.returned,
+    board.inventory,
+    drawCount
+  );
   const nextBoard: Board = {
     letters: judged.letters,
     owners,
@@ -748,32 +784,48 @@ const judgeMove = (params: {
   };
 };
 
+type AiAttempt = {
+  stored: Record<string, string>;
+  rack: RackTile[] | null;
+};
+
+const readAiAttempt = async (
+  postId: string,
+  difficulty: Difficulty
+): Promise<AiAttempt> => {
+  const stored = await redis.hGetAll(attemptKey(postId, difficulty, AI_ID));
+  return { stored, rack: parseRack(stored.rack) };
+};
+
 /** Gives the AI its first rack from the same pool as the player. */
 const loadAiState = async (
   postId: string,
   difficulty: Difficulty,
-  board: Board
+  board: Board,
+  ai: AiAttempt,
+  drawCount: number
 ): Promise<{
   stored: Record<string, string>;
   rack: RackTile[];
   board: Board;
+  dealt: boolean;
 }> => {
-  const key = attemptKey(postId, difficulty, AI_ID);
-  const stored = await redis.hGetAll(key);
-  let rack = parseRack(stored.rack);
+  let rack = ai.rack;
   let nextBoard = board;
+  let dealt = false;
   if (rack === null) {
-    const draw = drawInventory(board.inventory, RACK_SIZE);
+    const draw = drawInventory(board.inventory, drawCount);
     rack = draw.letters.map(makeTile);
     nextBoard = { ...board, inventory: draw.remaining };
-    await redis.hSet(key, {
+    await redis.hSet(attemptKey(postId, difficulty, AI_ID), {
       rack: JSON.stringify(rack),
       turn: '1',
       misses: '0',
       score: '0',
     });
+    dealt = true;
   }
-  return { stored, rack, board: nextBoard };
+  return { stored: ai.stored, rack, board: nextBoard, dealt };
 };
 
 /**
@@ -831,6 +883,13 @@ const judgeTurn = async (params: {
   board = { ...board, inventory: exchanged.inventory };
   const turn = (positiveNumber(stored.turn) ?? 1) + 1;
 
+  const aiAttempt = await readAiAttempt(postId, difficulty);
+  const plan = planDeal(
+    board.inventory.length,
+    held.length,
+    aiAttempt.rack?.length ?? 0
+  );
+
   const human = judgeMove({
     puzzle,
     board,
@@ -840,6 +899,7 @@ const judgeTurn = async (params: {
     playerId: userId,
     misses: missesNumber(stored.misses),
     storedScore: scoreNumber(stored.score),
+    drawCount: plan.player,
   });
   board = human.board;
   await redis.hSet(key, {
@@ -853,7 +913,13 @@ const judgeTurn = async (params: {
 
   // The AI responds on every turn, including the one that completes the
   // board, so both sides have taken their final turn before a solve.
-  const ai = await loadAiState(postId, difficulty, board);
+  const ai = await loadAiState(
+    postId,
+    difficulty,
+    board,
+    aiAttempt,
+    plan.opponent
+  );
   board = ai.board;
   const move = takeAiTurn({
     crossword: puzzle,
@@ -875,6 +941,7 @@ const judgeTurn = async (params: {
     playerId: AI_ID,
     misses: missesNumber(ai.stored.misses),
     storedScore: scoreNumber(ai.stored.score),
+    drawCount: ai.dealt ? 0 : plan.opponent,
   });
   board = judgedAi.board;
   const aiTurn = (positiveNumber(ai.stored.turn) ?? 1) + 1;
