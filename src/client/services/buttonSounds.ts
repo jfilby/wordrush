@@ -1,10 +1,10 @@
 import gridSoundUrl from 'button-sounds/assets/hi75-soft.mp3';
 import opponentSoundUrl from 'button-sounds/assets/hi75-knob.mp3';
 import opponentRackSoundUrl from 'button-sounds/assets/halo-soft.mp3';
-import playerLetterSoundUrl from 'button-sounds/assets/synth-off.mp3';
-import playerWordSoundUrl from 'button-sounds/assets/synth-on.mp3';
-import opponentLetterSoundUrl from 'button-sounds/assets/tonal-off.mp3';
-import opponentWordSoundUrl from 'button-sounds/assets/tonal-on.mp3';
+import playerLetterSoundUrl from 'button-sounds/assets/tonal-off.mp3';
+import playerWordSoundUrl from 'button-sounds/assets/tonal-on.mp3';
+import opponentLetterSoundUrl from 'button-sounds/assets/synth-off.mp3';
+import opponentWordSoundUrl from 'button-sounds/assets/synth-on.mp3';
 import rackSoundUrl from 'button-sounds/assets/led-blacklight.mp3';
 
 type ReleaseSample = {
@@ -75,10 +75,10 @@ const GRID_SAMPLE_COUNT = 7;
 const RACK_SAMPLE_COUNT = 4;
 const OPPONENT_SAMPLE_COUNT = 8;
 const OPPONENT_RACK_SAMPLE_COUNT = 6;
-const PLAYER_LETTER_SAMPLE_COUNT = 8;
-const PLAYER_WORD_SAMPLE_COUNT = 8;
-const OPPONENT_LETTER_SAMPLE_COUNT = 4;
-const OPPONENT_WORD_SAMPLE_COUNT = 4;
+const PLAYER_LETTER_SAMPLE_COUNT = 4;
+const PLAYER_WORD_SAMPLE_COUNT = 4;
+const OPPONENT_LETTER_SAMPLE_COUNT = 8;
+const OPPONENT_WORD_SAMPLE_COUNT = 8;
 
 export const gridSounds = new ButtonSounds();
 export const rackSounds = new ButtonSounds();
