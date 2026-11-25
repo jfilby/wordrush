@@ -28,6 +28,8 @@ AI responds immediately afterward.
 - Placed tiles are not part of the rack and cannot be selected for swapping.
 - Swapping does not add a miss or other score penalty.
 - An empty or undersized shared pile rejects the swap with 400.
+- A deal issues at most five letters and leaves at least four in the pile;
+  the selected letters still return to the pool afterward.
 - The shared board lock serializes swaps with turns, saves, and restarts.
 
 ## UI states

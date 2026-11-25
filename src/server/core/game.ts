@@ -315,11 +315,19 @@ const initialInventory = (puzzle: Crossword, letters: LetterGrid): string[] => {
   return drawRack(puzzle, letters, needed.length);
 };
 
+const MAX_DEAL = 5;
+const PILE_RESERVE = 4;
+
+/**
+ * Deals from the shared pile without dipping below its reserve.
+ */
 const drawInventory = (
   inventory: readonly string[],
   count: number
 ): { letters: string[]; remaining: string[] } => {
-  const taken = inventory.slice(0, Math.max(0, count));
+  const spare = Math.max(0, inventory.length - PILE_RESERVE);
+  const limit = Math.min(Math.max(0, count), MAX_DEAL, spare);
+  const taken = inventory.slice(0, limit);
   return { letters: taken, remaining: inventory.slice(taken.length) };
 };
 

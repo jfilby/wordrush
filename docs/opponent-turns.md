@@ -19,8 +19,10 @@ The committed grid lives in a shared Redis hash:
 
 Both players draw their starting rack and every refill from this one pool, so
 the number of tiles in play can never exceed the number of empty squares. A
-player may also swap unplaced rack tiles: the selected letters return to the
-pool after replacements are drawn. A wrong letter goes back to the player who
+deal gives a player up to five letters but never takes the pool below four,
+so the last four letters stay available to both players. A player may also swap
+unplaced rack tiles: the selected letters return to the pool after
+replacements are drawn. A wrong letter goes back to the player who
 placed it. A square that already has a letter is locked: tiles can only be
 dropped on empty squares, and the server ignores any attempt to replace a
 filled one. A tile dropped this turn can be dragged to another empty square or
