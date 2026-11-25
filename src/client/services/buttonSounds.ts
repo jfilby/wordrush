@@ -1,0 +1,127 @@
+import gridSoundUrl from 'button-sounds/assets/hi75-soft.mp3';
+import opponentSoundUrl from 'button-sounds/assets/hi75-knob.mp3';
+import opponentRackSoundUrl from 'button-sounds/assets/halo-soft.mp3';
+import playerLetterSoundUrl from 'button-sounds/assets/synth-off.mp3';
+import playerWordSoundUrl from 'button-sounds/assets/synth-on.mp3';
+import opponentLetterSoundUrl from 'button-sounds/assets/tonal-off.mp3';
+import opponentWordSoundUrl from 'button-sounds/assets/tonal-on.mp3';
+import rackSoundUrl from 'button-sounds/assets/led-blacklight.mp3';
+
+type ReleaseSample = {
+  start: number;
+  duration: number;
+};
+
+/** Plays only the release half of a button-sounds sprite file. */
+export class ButtonSounds {
+  private context: AudioContext | undefined;
+  private buffer: AudioBuffer | undefined;
+  private samples: ReleaseSample[] = [];
+  private nextSample = 0;
+  private loading: Promise<void> | undefined;
+
+  /** Preloads a sprite; repeated calls share the in-flight load. */
+  load(url: string, sampleCount: number): Promise<void> {
+    this.loading ??= this.loadBuffer(url, sampleCount);
+    return this.loading;
+  }
+
+  private async loadBuffer(url: string, sampleCount: number): Promise<void> {
+    // Tests and non-browser runtimes have no Web Audio to decode with.
+    if (typeof AudioContext === 'undefined') return;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Failed to load sound: ${response.status}`);
+    }
+    const data = await response.arrayBuffer();
+    this.context = new AudioContext();
+    this.buffer = await this.context.decodeAudioData(data);
+    // Each pair starts at 1s, 2s, ...; release is 200ms after the press.
+    this.samples = Array.from({ length: sampleCount }, (_, index) => ({
+      start: index + 1.2,
+      duration: 0.8,
+    }));
+  }
+
+  async playRelease(): Promise<void> {
+    if (!this.context || !this.buffer) return;
+    const sample = this.samples[this.nextSample++ % this.samples.length];
+    if (!sample) return;
+    // Resume audio after browser autoplay restrictions.
+    if (this.context.state === 'suspended') {
+      await this.context.resume();
+    }
+    const source = this.context.createBufferSource();
+    const gain = this.context.createGain();
+    source.buffer = this.buffer;
+    source.connect(gain);
+    gain.connect(this.context.destination);
+    gain.gain.value = 0.7;
+    source.start(this.context.currentTime, sample.start, sample.duration);
+  }
+
+  async dispose(): Promise<void> {
+    await this.context?.close();
+    this.context = undefined;
+    this.buffer = undefined;
+    this.samples = [];
+    this.nextSample = 0;
+    this.loading = undefined;
+  }
+}
+
+// Sprite sample pairs: hi75 7, led 4, halo 6, tonal 4, synth 8.
+const GRID_SAMPLE_COUNT = 7;
+const RACK_SAMPLE_COUNT = 4;
+const OPPONENT_SAMPLE_COUNT = 8;
+const OPPONENT_RACK_SAMPLE_COUNT = 6;
+const PLAYER_LETTER_SAMPLE_COUNT = 8;
+const PLAYER_WORD_SAMPLE_COUNT = 8;
+const OPPONENT_LETTER_SAMPLE_COUNT = 4;
+const OPPONENT_WORD_SAMPLE_COUNT = 4;
+
+export const gridSounds = new ButtonSounds();
+export const rackSounds = new ButtonSounds();
+export const opponentSounds = new ButtonSounds();
+export const opponentRackSounds = new ButtonSounds();
+export const playerLetterSounds = new ButtonSounds();
+export const playerWordSounds = new ButtonSounds();
+export const opponentLetterSounds = new ButtonSounds();
+export const opponentWordSounds = new ButtonSounds();
+
+const preload = (
+  sounds: ButtonSounds,
+  url: string,
+  sampleCount: number
+): void => {
+  void sounds.load(url, sampleCount).catch(() => {
+    // Sounds are a nice-to-have, so loading failures are ignored.
+  });
+};
+
+export const preloadButtonSounds = (): void => {
+  preload(gridSounds, gridSoundUrl, GRID_SAMPLE_COUNT);
+  preload(rackSounds, rackSoundUrl, RACK_SAMPLE_COUNT);
+  preload(opponentSounds, opponentSoundUrl, OPPONENT_SAMPLE_COUNT);
+  preload(
+    opponentRackSounds,
+    opponentRackSoundUrl,
+    OPPONENT_RACK_SAMPLE_COUNT
+  );
+  preload(
+    playerLetterSounds,
+    playerLetterSoundUrl,
+    PLAYER_LETTER_SAMPLE_COUNT
+  );
+  preload(playerWordSounds, playerWordSoundUrl, PLAYER_WORD_SAMPLE_COUNT);
+  preload(
+    opponentLetterSounds,
+    opponentLetterSoundUrl,
+    OPPONENT_LETTER_SAMPLE_COUNT
+  );
+  preload(
+    opponentWordSounds,
+    opponentWordSoundUrl,
+    OPPONENT_WORD_SAMPLE_COUNT
+  );
+};

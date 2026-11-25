@@ -69,6 +69,8 @@ describe('buildJudgingFrames', () => {
       },
     ]);
     expect(frames[0]?.score).toBe(-1);
+    expect(frames[0]?.side).toBe('player');
+    expect(frames[2]?.side).toBe('player');
     expect(frames[1]?.score).toBe(0);
     expect(frames[1]?.correct.has('0:0')).toBe(true);
     expect(frames[2]?.word?.has('0:2')).toBe(true);
@@ -82,6 +84,8 @@ describe('buildJudgingFrames', () => {
       },
     ]);
     expect(frames[3]?.letters[1]?.[2]).toBe('.');
+    expect(frames[3]?.side).toBe('opponent');
+    expect(frames[5]?.side).toBe('opponent');
     expect(frames[3]?.opponentScore).toBe(0);
     expect(frames[4]?.letters).toEqual(response.letters);
     expect(frames[4]?.opponentScore).toBe(1);

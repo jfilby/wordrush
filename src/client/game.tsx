@@ -1,6 +1,12 @@
 import './index.css';
 
-import { StrictMode, useCallback, useMemo, useState } from 'react';
+import {
+  StrictMode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CellPos } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
@@ -14,11 +20,15 @@ import { RacePanel } from './components/RacePanel';
 import { Alert, BrandMark, Button, Card } from './components/ui';
 import { useGame } from './hooks/useGame';
 import { formatTime } from './lib/format';
+import { preloadButtonSounds } from './services/buttonSounds';
 
 const noCells = new Set<string>();
 
 export const App = () => {
   const game = useGame();
+  useEffect(() => {
+    preloadButtonSounds();
+  }, []);
   const [swapMode, setSwapMode] = useState(false);
   const [swapIds, setSwapIds] = useState<Set<string>>(() => new Set());
 
@@ -202,6 +212,7 @@ export const App = () => {
                 activeCells={activeCells}
                 correctCells={judging?.correct ?? noCells}
                 wordCells={judging?.word ?? null}
+                judgingSide={judging?.side ?? null}
                 flying={judging?.flying ?? []}
                 dealing={judging?.dealing ?? []}
                 swapMode={swapMode}

@@ -4,7 +4,21 @@ import type { RackTile } from '../../shared/api';
 import type { CellPos, PuzzleView } from '../../shared/crossword';
 import { BLOCK, EMPTY, RACK_SIZE, cellKey } from '../../shared/crossword';
 import type { Cursor } from '../hooks/useGame';
-import type { DealtLetter, FlyingLetter } from '../hooks/useJudging';
+import type {
+  DealtLetter,
+  FlyingLetter,
+  JudgingSide,
+} from '../hooks/useJudging';
+import {
+  gridSounds,
+  opponentLetterSounds,
+  opponentRackSounds,
+  opponentSounds,
+  opponentWordSounds,
+  playerLetterSounds,
+  playerWordSounds,
+  rackSounds,
+} from '../services/buttonSounds';
 
 type BoardTile = {
   id: string;
@@ -27,6 +41,8 @@ type Props = {
   correctCells: ReadonlySet<string>;
   /** Cell keys of the one word currently glowing, if any. */
   wordCells: ReadonlySet<string> | null;
+  /** Who owns the current judging frame, if judging. */
+  judgingSide?: JudgingSide | null;
   /** Wrong letters moving to the rack or off the board. */
   flying: readonly FlyingLetter[];
   /** AI letters falling from above into their cells. */
@@ -49,6 +65,8 @@ const RACK_TILE = 54;
 const RACK_GAP = 10;
 const RACK_SLOT_WIDTH = RACK_SIZE * RACK_TILE + (RACK_SIZE - 1) * RACK_GAP;
 const DEAL_STAGGER_MS = 70;
+const DEAL_ANIMATION_MS = 500;
+const FLY_ANIMATION_MS = 700;
 
 const rackSlotStart = (width: number): number => (width - RACK_SLOT_WIDTH) / 2;
 
@@ -169,6 +187,7 @@ export const DragBoard = ({
   activeCells,
   correctCells,
   wordCells,
+  judgingSide = null,
   flying,
   dealing,
   swapMode = false,
@@ -198,6 +217,44 @@ export const DragBoard = ({
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
+
+  // Judging glows mark completed letters or a whole word.
+  useEffect(() => {
+    if (!judgingSide) return;
+    const player = judgingSide === 'player';
+    if (wordCells !== null) {
+      const sounds = player ? playerWordSounds : opponentWordSounds;
+      void sounds.playRelease();
+    } else if (correctCells.size > 0) {
+      const sounds = player ? playerLetterSounds : opponentLetterSounds;
+      void sounds.playRelease();
+    }
+  }, [judgingSide, correctCells, wordCells]);
+
+  // Each dealt AI letter lands when its CSS animation finishes.
+  useEffect(() => {
+    if (dealing.length === 0) return;
+    const delays = reducedMotion
+      ? [0]
+      : dealing.map(
+          (tile) => DEAL_ANIMATION_MS + tile.order * DEAL_STAGGER_MS
+        );
+    const ids = delays.map((delay) =>
+      window.setTimeout(() => {
+        void opponentSounds.playRelease();
+      }, delay)
+    );
+    return () => ids.forEach((id) => window.clearTimeout(id));
+  }, [dealing, reducedMotion]);
+
+  // Reclaimed AI letters fly off together and vanish at the same time.
+  useEffect(() => {
+    if (!flying.some((tile) => !tile.toRack)) return;
+    const id = window.setTimeout(() => {
+      void opponentRackSounds.playRelease();
+    }, reducedMotion ? 0 : FLY_ANIMATION_MS);
+    return () => window.clearTimeout(id);
+  }, [flying, reducedMotion]);
 
   // Grid geometry follows the puzzle size so every difficulty tier fits.
   const boardSize = CELL * puzzle.size + GAP * (puzzle.size - 1);
@@ -620,11 +677,15 @@ export const DragBoard = ({
             if (open && pos) {
               if (tile.row >= 0) onMoveTile(id, pos);
               else onPlaceTile(id, pos);
+              void gridSounds.playRelease();
               return;
             }
             if (tile.row >= 0) {
               const y = ((point.y - rect.top) / rect.height) * baseHeight;
-              if (y >= rackY - 12) onReturnTile(id);
+              if (y >= rackY - 12) {
+                onReturnTile(id);
+                void rackSounds.playRelease();
+              }
             }
           }}
         />

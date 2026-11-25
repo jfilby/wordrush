@@ -3,15 +3,58 @@ import { act, createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildCrossword, emptyGrid } from '../../shared/crossword';
+import type { JudgingSide } from '../hooks/useJudging';
+import {
+  opponentLetterSounds,
+  opponentRackSounds,
+  opponentSounds,
+  opponentWordSounds,
+  playerLetterSounds,
+  playerWordSounds,
+} from '../services/buttonSounds';
 import { testPuzzleSpec } from '../testPuzzle';
 import { DragBoard } from './DragBoard';
+
+vi.mock('../services/buttonSounds', () => ({
+  gridSounds: { playRelease: vi.fn() },
+  rackSounds: { playRelease: vi.fn() },
+  opponentSounds: { playRelease: vi.fn() },
+  opponentRackSounds: { playRelease: vi.fn() },
+  playerLetterSounds: { playRelease: vi.fn() },
+  playerWordSounds: { playRelease: vi.fn() },
+  opponentLetterSounds: { playRelease: vi.fn() },
+  opponentWordSounds: { playRelease: vi.fn() },
+}));
 
 const puzzle = buildCrossword(testPuzzleSpec);
 const noop = () => {};
 const noCells = new Set<string>();
 
+const boardProps = (
+  overrides: Partial<Parameters<typeof DragBoard>[0]> = {}
+) => ({
+  puzzle,
+  letters: emptyGrid(puzzle),
+  rack: [],
+  placements: {},
+  cursor: null,
+  activeCells: noCells,
+  correctCells: noCells,
+  wordCells: null,
+  flying: [],
+  dealing: [],
+  disabled: true,
+  onSelectCell: noop,
+  onPlaceTile: noop,
+  onMoveTile: noop,
+  onReturnTile: noop,
+  ...overrides,
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
   document.body.innerHTML = '';
 });
 
@@ -73,6 +116,111 @@ describe('DragBoard motion', () => {
     expect(
       container.querySelector('[id="dealt-ai-1:2"]')?.getAttribute('transform')
     ).toContain('translate(148,76)');
+    await act(async () => root.unmount());
+  });
+
+  it('times opponent sounds to deal and reclaim landings', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    );
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        h(
+          DragBoard,
+          boardProps({
+            dealing: [
+              {
+                id: 'ai-1:1',
+                letter: 'A',
+                to: { row: 1, col: 1 },
+                order: 0,
+              },
+              {
+                id: 'ai-1:2',
+                letter: 'B',
+                to: { row: 1, col: 2 },
+                order: 1,
+              },
+            ],
+          })
+        )
+      );
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(opponentSounds.playRelease).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(70);
+    });
+    expect(opponentSounds.playRelease).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      root.render(
+        h(
+          DragBoard,
+          boardProps({
+            flying: [
+              {
+                id: 'ai-wrong',
+                letter: 'X',
+                from: { row: 1, col: 1 },
+                order: 0,
+                toRack: false,
+              },
+            ],
+          })
+        )
+      );
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(opponentRackSounds.playRelease).toHaveBeenCalledTimes(1);
+
+    await act(async () => root.unmount());
+  });
+
+  it('plays judging sounds by side and completion type', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const renderFrame = async (
+      judgingSide: JudgingSide,
+      correctCells: Set<string>,
+      wordCells: Set<string> | null
+    ) => {
+      await act(async () => {
+        root.render(
+          h(DragBoard, boardProps({ judgingSide, correctCells, wordCells }))
+        );
+      });
+    };
+
+    await renderFrame('player', new Set(['1:1']), null);
+    expect(playerLetterSounds.playRelease).toHaveBeenCalledTimes(1);
+    await renderFrame('player', new Set(['1:1']), new Set(['1:1', '1:2']));
+    expect(playerWordSounds.playRelease).toHaveBeenCalledTimes(1);
+    expect(playerLetterSounds.playRelease).toHaveBeenCalledTimes(1);
+
+    await renderFrame('opponent', new Set(['2:1']), null);
+    expect(opponentLetterSounds.playRelease).toHaveBeenCalledTimes(1);
+    await renderFrame('opponent', new Set(['2:1']), new Set(['2:1', '2:2']));
+    expect(opponentWordSounds.playRelease).toHaveBeenCalledTimes(1);
+    expect(opponentLetterSounds.playRelease).toHaveBeenCalledTimes(1);
+
     await act(async () => root.unmount());
   });
 });

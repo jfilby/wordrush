@@ -52,9 +52,12 @@ export type DealtLetter = {
   order: number;
 };
 
+export type JudgingSide = 'player' | 'opponent';
+
 /** One beat of the judging animation, already resolved to display values. */
 export type JudgingFrame = {
   durationMs: number;
+  side: JudgingSide;
   letters: string[];
   rack: RackTile[];
   score: number;
@@ -131,6 +134,7 @@ export const buildJudgingFrames = ({
     humanScore -= human.wrong.length;
     frames.push({
       durationMs: WRONG_MS,
+      side: 'player',
       letters: board,
       rack: rackBefore,
       score: humanScore,
@@ -145,6 +149,7 @@ export const buildJudgingFrames = ({
     humanScore += human.correct.length;
     frames.push({
       durationMs: CORRECT_MS,
+      side: 'player',
       letters: board,
       rack: rackAfter,
       score: human.words.length > 0 ? humanScore : response.score,
@@ -158,6 +163,7 @@ export const buildJudgingFrames = ({
       humanScore += word.points;
       frames.push({
         durationMs: WORD_MS,
+        side: 'player',
         letters: board,
         rack: rackAfter,
         score: humanScore,
@@ -174,6 +180,7 @@ export const buildJudgingFrames = ({
     aiScore -= ai.wrong.length;
     frames.push({
       durationMs: WRONG_MS,
+      side: 'opponent',
       letters: board,
       rack: rackAfter,
       score: response.score,
@@ -187,6 +194,7 @@ export const buildJudgingFrames = ({
   if (ai.correct.length > 0) {
     frames.push({
       durationMs: DEAL_MS,
+      side: 'opponent',
       letters: board,
       rack: rackAfter,
       score: response.score,
@@ -201,6 +209,7 @@ export const buildJudgingFrames = ({
     aiScore += ai.correct.length;
     frames.push({
       durationMs: CORRECT_MS,
+      side: 'opponent',
       letters: finalBoard,
       rack: rackAfter,
       score: response.score,
@@ -214,6 +223,7 @@ export const buildJudgingFrames = ({
       aiScore += word.points;
       frames.push({
         durationMs: WORD_MS,
+        side: 'opponent',
         letters: finalBoard,
         rack: rackAfter,
         score: response.score,
