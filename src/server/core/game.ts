@@ -925,6 +925,8 @@ const judgeTurn = async (params: {
     crossword: puzzle,
     letters: board.letters,
     rack: ai.rack,
+    owners: board.owners,
+    opponentId: userId,
   });
   const { placements: aiPlacements, rack: aiHeld } = resolvePlacements(
     board.letters,

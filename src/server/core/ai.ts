@@ -1,6 +1,7 @@
 import type { RackTile } from '../../shared/api';
 import {
   EMPTY,
+  cellCorrect,
   cellKey,
   entryCorrect,
   oneAwayEntries,
@@ -12,10 +13,9 @@ import {
 
 /** Enough random samples to find a good move without a search explosion. */
 const SAMPLES = 150;
-const SHORT_WORD_PENALTY = 1;
-const LONG_WORD_PENALTY = 10;
-const COMPLETION_REWARD = 50;
-const GIFT_PENALTY = 1000;
+const POINT_WEIGHT = 12;
+const BLOCK_WEIGHT = 2;
+const DENY_WEIGHT = 6;
 
 export type AiMove = {
   letters: string[];
@@ -25,6 +25,7 @@ export type AiMove = {
 };
 
 type Placement = { tile: RackTile; pos: CellPos };
+type Owners = Readonly<Record<string, string>>;
 
 const shuffle = <T>(items: readonly T[], random: () => number): T[] => {
   const result = [...items];
@@ -52,13 +53,55 @@ const withPlacements = (
   return result;
 };
 
-const nearCompletePenalty = (entries: readonly EntryView[]): number =>
-  entries.reduce(
-    (total, entry) =>
-      total +
-      (entry.length > 4 ? LONG_WORD_PENALTY : SHORT_WORD_PENALTY),
-    0
+const remainingGaps = (
+  crossword: Crossword,
+  letters: LetterGrid,
+  entry: EntryView
+): number =>
+  entry.cells.filter((cell) => !cellCorrect(crossword, letters, cell)).length;
+
+const humanStake = (
+  crossword: Crossword,
+  letters: LetterGrid,
+  owners: Owners,
+  opponentId: string,
+  entry: EntryView
+): number =>
+  entry.cells.filter(
+    (cell) =>
+      owners[cellKey(cell)] === opponentId &&
+      cellCorrect(crossword, letters, cell)
+  ).length;
+
+const affectedEntries = (
+  crossword: Crossword,
+  placements: readonly Placement[]
+): EntryView[] =>
+  crossword.entries.filter((entry) =>
+    placements.some(({ pos }) =>
+      entry.cells.some((cell) => cellKey(cell) === cellKey(pos))
+    )
   );
+
+/** Rewards taking cells in entries the human has already advanced. */
+const blockValue = (
+  crossword: Crossword,
+  before: LetterGrid,
+  after: LetterGrid,
+  owners: Owners,
+  opponentId: string,
+  entries: readonly EntryView[]
+): number =>
+  entries.reduce((total, entry) => {
+    const stake = humanStake(crossword, before, owners, opponentId, entry);
+    if (stake === 0) return total;
+    const gaps = remainingGaps(crossword, after, entry);
+    const weight = 1 + Math.min(stake, 2) * 0.25;
+    return total + (entry.length * weight) / (gaps + 1);
+  }, 0);
+
+const opportunityValue = (entries: readonly EntryView[]): number =>
+  entries.reduce((total, entry) => total + entry.length, 0);
 
 const newlyCompleted = (
   crossword: Crossword,
@@ -72,18 +115,20 @@ const newlyCompleted = (
   );
 
 /**
- * Picks a random number of correct letters to play, then samples placements.
- * It completes words when it can, but never sets up the next player with a
- * longer word one letter short. Remaining one-letter gaps are penalized too,
- * most heavily for long words.
+ * Samples placements and scores them by AI points first. Blocking the human's
+ * live words and limiting one-gap replies are soft secondary objectives, so
+ * the AI competes instead of refusing every helpful-looking move.
  */
 export const takeAiTurn = (params: {
   crossword: Crossword;
   letters: LetterGrid;
   rack: readonly RackTile[];
+  owners: Owners;
+  opponentId: string;
   random?: () => number;
 }): AiMove => {
-  const { crossword, rack, random = Math.random } = params;
+  const { crossword, rack, owners, opponentId, random = Math.random } = params;
+  const before = params.letters;
   const count = Math.min(rack.length, 1 + Math.floor(random() * 5));
   if (count === 0) {
     return {
@@ -112,9 +157,6 @@ export const takeAiTurn = (params: {
     };
   }
 
-  const alreadyExposed = new Set(
-    oneAwayEntries(crossword, params.letters).map((entry) => entry.key)
-  );
   let best: { placements: Placement[]; value: number } | null = null;
   for (let sample = 0; sample < SAMPLES; sample += 1) {
     const placements: Placement[] = [];
@@ -128,31 +170,34 @@ export const takeAiTurn = (params: {
       usedTiles.add(candidate.tile.id);
       usedCells.add(cell);
     }
-    const trial = withPlacements(params.letters, placements);
-    const finished = newlyCompleted(crossword, params.letters, trial);
-    const longestFinished = finished.reduce(
-      (max, entry) => Math.max(max, entry.length),
-      0
+    const trial = withPlacements(before, placements);
+    const finished = newlyCompleted(crossword, before, trial);
+    const ownPoints =
+      placements.length +
+      finished.reduce((total, entry) => total + entry.length, 0);
+    const blocking = blockValue(
+      crossword,
+      before,
+      trial,
+      owners,
+      opponentId,
+      affectedEntries(crossword, placements)
     );
-    const exposed = oneAwayEntries(crossword, trial);
-    const givesLongerWord = exposed.some(
-      (entry) =>
-        !alreadyExposed.has(entry.key) && entry.length > longestFinished
-    );
+    const opportunity = opportunityValue(oneAwayEntries(crossword, trial));
     const value =
-      finished.length * COMPLETION_REWARD -
-      nearCompletePenalty(exposed) -
-      (givesLongerWord ? GIFT_PENALTY : 0);
+      ownPoints * POINT_WEIGHT +
+      blocking * BLOCK_WEIGHT -
+      opportunity * DENY_WEIGHT;
     if (best === null || value > best.value) best = { placements, value };
   }
 
   const chosen = best?.placements ?? [];
   const used = new Set(chosen.map((placement) => placement.tile.id));
-  const letters = withPlacements(params.letters, chosen);
+  const letters = withPlacements(before, chosen);
   return {
     letters,
     rack: rack.filter((tile) => !used.has(tile.id)),
     placed: chosen.length,
-    completed: newlyCompleted(crossword, params.letters, letters).length,
+    completed: newlyCompleted(crossword, before, letters).length,
   };
 };

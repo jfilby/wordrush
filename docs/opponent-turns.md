@@ -72,18 +72,19 @@ times are untouched.
 ## AI heuristics
 
 `src/server/core/ai.ts` implements the rules in
-`docs/ai-player-heuristics.md`, in priority order:
+`docs/ai-player-heuristics.md`. It samples 150 random turns and scores each one
+by three objectives:
 
-1. Place a random count of letters from 1 to 5, drawn from the AI rack.
-   Only correct letters are placed.
-2. Complete a word whenever possible. A completion that leaves the next
-   player a **longer** word one letter short is rejected.
-3. Otherwise avoid leaving any word one letter short, with a heavier penalty
-   for words longer than four letters.
+1. Compete: maximise the AI's own letters and completed-word points.
+2. Block: prefer cells in entries the human has already advanced, especially
+   the final cell of a nearly finished word.
+3. Deny: minimise entries left one letter short for the human. This is a soft
+   penalty, so a strong scoring move can still leave one open.
 
-The AI samples 150 random placements per turn and keeps the highest-scoring
-one. Sampling keeps the search bounded on larger grids; the scoring function
-is pure and takes an injectable random source so tests are deterministic.
+Blocking and denial are weighted secondary terms, never hard rejections. The
+AI still takes its own scoring opportunities instead of blocking every shared
+word. Sampling keeps the search bounded; the scoring function is pure and its
+random source is injectable so tests are deterministic.
 
 The AI is never added to the leaderboard and never receives a solve time. Its
 username, score, turn, and last move summary are exposed as `opponent` on the
