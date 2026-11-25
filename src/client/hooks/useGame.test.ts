@@ -265,6 +265,21 @@ describe('useGame', () => {
     expect(swaps).toEqual([]);
   });
 
+  it('rejects a swap larger than the remaining pile', async () => {
+    loaded.pileCount = 2;
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    await act(async () => {
+      expect(
+        await game?.swapTurn(['tile-0', 'tile-1', 'tile-2'])
+      ).toBe(false);
+    });
+    expect(swaps).toEqual([]);
+  });
+
   it('swaps selected rack letters and ends the turn', async () => {
     await act(async () => {
       root.render(createElement(Probe));

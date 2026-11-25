@@ -525,7 +525,8 @@ export const useGame = () => {
         state.submitting ||
         judging !== null ||
         state.pileCount === 0 ||
-        swapIds.length === 0
+        swapIds.length === 0 ||
+        swapIds.length > state.pileCount
       ) {
         return false;
       }

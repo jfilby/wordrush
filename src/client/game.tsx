@@ -138,6 +138,12 @@ export const App = () => {
       ? 'You win!'
       : 'You lose';
   const selectedSwapTiles = game.rack.filter((tile) => swapIds.has(tile.id));
+  const swapTooLarge = selectedSwapTiles.length > game.pileCount;
+  const canConfirmSwap =
+    selectedSwapTiles.length > 0 &&
+    !swapTooLarge &&
+    game.canEndTurn &&
+    judging === null;
 
   return (
     <div
@@ -256,6 +262,22 @@ export const App = () => {
                       'p-3 dark:border-brand/25 dark:bg-brand-tint-dark'
                     }
                   >
+                    {swapTooLarge && (
+                      <p
+                        role="alert"
+                        className={
+                          'mb-2 text-xs font-semibold text-rose-600 ' +
+                          'dark:text-rose-400'
+                        }
+                      >
+                        Only {game.pileCount}{' '}
+                        {game.pileCount === 1
+                          ? 'letter remains'
+                          : 'letters remain'}{' '}
+                        in the pile. Deselect{' '}
+                        {selectedSwapTiles.length - game.pileCount} to swap.
+                      </p>
+                    )}
                     <p
                       className={
                         'text-xs font-medium text-ink ' + 'dark:text-neutral-50'
@@ -277,11 +299,7 @@ export const App = () => {
                       <Button
                         className="flex-1"
                         onClick={() => void confirmSwap()}
-                        disabled={
-                          selectedSwapTiles.length === 0 ||
-                          !game.canEndTurn ||
-                          judging !== null
-                        }
+                        disabled={!canConfirmSwap}
                       >
                         Swap {selectedSwapTiles.length} & end turn
                       </Button>

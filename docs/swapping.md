@@ -36,6 +36,8 @@ AI responds immediately afterward.
 
 - Normal mode shows **End turn** and **Swap** side by side.
 - Swap mode shows the selected count, **Cancel**, and the confirmation button.
+- Selecting more tiles than the pile contains disables confirmation and shows
+  how many tiles must be deselected.
 - Selected tiles use the orange brand surface and expose `aria-pressed`.
 - Keyboard users can focus rack tiles and toggle them with Enter or Space.
 - Judging, turn submission, restart, completion, and difficulty changes clear

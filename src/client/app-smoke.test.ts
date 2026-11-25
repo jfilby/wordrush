@@ -88,6 +88,8 @@ describe('App', () => {
     gameState.judging = null;
     gameState.score = 0;
     gameState.opponent.score = 0;
+    gameState.rack = [{ id: 'r1', letter: 'A' }];
+    gameState.swapTurn = async () => true;
   });
 
   it('renders the ready screen', async () => {
@@ -116,6 +118,57 @@ describe('App', () => {
     });
     expect(document.body.textContent).toContain('1 selected');
     expect(document.body.textContent).toContain('Swap 1 & end turn');
+  });
+
+  it('submits the selected tiles from the swap-and-end button', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const swapTurn = vi.fn(async () => true);
+    gameState.swapTurn = swapTurn;
+    await mountApp();
+
+    await act(async () => getSwapButton()?.click());
+    const rackTile = document.querySelector('[aria-label^="Swap letter"]');
+    await act(async () => {
+      rackTile?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    const submit = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('& end turn')
+    );
+    expect(submit).toHaveProperty('disabled', false);
+    await act(async () => submit?.click());
+
+    expect(swapTurn).toHaveBeenCalledWith(['r1']);
+  });
+
+  it('blocks swaps larger than the remaining pile', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const swapTurn = vi.fn(async () => true);
+    gameState.swapTurn = swapTurn;
+    gameState.rack = [
+      { id: 'r1', letter: 'A' },
+      { id: 'r2', letter: 'B' },
+    ];
+    gameState.pileCount = 1;
+    await mountApp();
+
+    await act(async () => getSwapButton()?.click());
+    const rackTiles = document.querySelectorAll(
+      '[aria-label^="Swap letter"]'
+    );
+    for (const tile of rackTiles) {
+      await act(async () => {
+        tile.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    }
+    const submit = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('& end turn')
+    );
+    expect(submit).toHaveProperty('disabled', true);
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Only 1 letter remains in the pile.'
+    );
+    await act(async () => submit?.click());
+    expect(swapTurn).not.toHaveBeenCalled();
   });
 
   it('disables swap with an empty-pile hint', async () => {
