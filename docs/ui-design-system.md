@@ -18,6 +18,7 @@ The palette is sampled from the WordRush logo: navy and orange.
 - `shadow-card` / `shadow-brand` — quiet elevation for surfaces and an
   orange lift for primary actions.
 - `animate-rise` — short entrance animation for page content and alerts.
+- `animate-award-gleam` — highlight sweeping across the gold win trophy.
 - `animate-judge-cell` / `animate-judge-word` — pulsing green judging glows.
 - `animate-judge-wrong` — pulsing red glow on wrong letters before reclaim.
 - `animate-judge-score` — small pop when a score changes during judging.
@@ -44,6 +45,9 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
   and restart control.
 - `RacePanel.tsx` — navy scoreboard with both players, elapsed time, turn,
   lead status and a live turn indicator.
+- `GameResult.tsx` — final result shown above the solve summary once judging
+  finishes. Wins are gold with a gleaming trophy, losses are blue, and ties
+  use a neutral surface. The board is never covered.
 - `game.tsx` — gradient wash, animated entrance, shared buttons/alerts and a
   responsive board-first layout.
 - `Clues.tsx` — tinted clue bar with direction and answer length, rounded
@@ -65,7 +69,8 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
 - `smoke.test.ts` renders every shared primitive and component, and guards
   tile classes, reclaimed-letter destinations, and the on-dark eyebrow.
 - `DragBoard.test.ts` verifies reduced-motion behavior for SVG flyers.
-- `app-smoke.test.ts` mounts the full ready screen under jsdom.
+- `app-smoke.test.ts` mounts the full ready screen under jsdom and checks
+  win, loss, tie, placement, and post-judging visibility.
 
 These caught a `dragology` constraint: SVG groups must not have a React
 `key` prop. Use `id` or `dragologyKey` for matching instead.

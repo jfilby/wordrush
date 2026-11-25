@@ -6,6 +6,7 @@ import { testPuzzleSpec } from './testPuzzle';
 import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
 import { GameHeader } from './components/GameHeader';
+import { GameResult } from './components/GameResult';
 import { Leaderboard } from './components/Leaderboard';
 import { RacePanel } from './components/RacePanel';
 import {
@@ -43,6 +44,9 @@ describe('ui smoke', () => {
         canRestart: true,
         onRestart: noop,
       }),
+      h(GameResult, { text: 'You win!', tone: 'win' }),
+      h(GameResult, { text: 'You lose', tone: 'lose' }),
+      h(GameResult, { text: 'It’s a tie!', tone: 'tie' }),
       h(RacePanel, {
         opponentName: 'WordRush AI',
         score: 0,

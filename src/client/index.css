@@ -21,6 +21,7 @@
   --shadow-brand: 0 6px 16px -6px rgb(242 102 32 / 0.55);
 
   --animate-rise: rise 0.35s ease-out both;
+  --animate-award-gleam: award-gleam 2.2s ease-in-out infinite;
   --animate-judge-cell: judge-cell 0.9s ease-in-out infinite;
   --animate-judge-wrong: judge-wrong 0.9s ease-in-out infinite;
   --animate-judge-word: judge-word 0.7s ease-in-out infinite;
@@ -35,6 +36,21 @@
     to {
       opacity: 1;
       transform: translateY(0);
+    }
+  }
+
+  @keyframes award-gleam {
+    0%,
+    60% {
+      opacity: 0;
+      transform: translateX(-16px) rotate(18deg);
+    }
+    72% {
+      opacity: 0.85;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(28px) rotate(18deg);
     }
   }
 
@@ -98,6 +114,11 @@
       opacity: 1;
     }
   }
+}
+
+.animate-award-gleam {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .animate-ai-deal {

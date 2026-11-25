@@ -15,6 +15,7 @@ import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GameHeader } from './components/GameHeader';
+import { GameResult } from './components/GameResult';
 import { Leaderboard } from './components/Leaderboard';
 import { RacePanel } from './components/RacePanel';
 import { Alert, BrandMark, Button, Card } from './components/ui';
@@ -127,6 +128,15 @@ export const App = () => {
   const rack = judging?.rack ?? game.rack;
   const score = judging?.score ?? game.score;
   const opponentScore = judging?.opponentScore ?? game.opponent.score;
+  const showResult = game.completion !== null && judging === null;
+  const playerWon = game.score > game.opponent.score;
+  const tied = game.score === game.opponent.score;
+  const resultTone = tied ? 'tie' : playerWon ? 'win' : 'lose';
+  const resultText = tied
+    ? 'It’s a tie!'
+    : playerWon
+      ? 'You win!'
+      : 'You lose';
   const selectedSwapTiles = game.rack.filter((tile) => swapIds.has(tile.id));
 
   return (
@@ -181,6 +191,10 @@ export const App = () => {
           isEndingTurn={game.endingTurn}
           completed={game.completion !== null}
         />
+
+        {showResult && (
+          <GameResult text={resultText} tone={resultTone} />
+        )}
 
         {!judging && game.completion && (
           <Alert tone="success">

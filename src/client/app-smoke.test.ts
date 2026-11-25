@@ -4,12 +4,14 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildCrossword, emptyGrid } from '../shared/crossword';
 import { testPuzzleSpec } from './testPuzzle';
+import type { JudgingFrame } from './hooks/useJudging';
+import type { useGame } from './hooks/useGame';
 
 const puzzle = buildCrossword(testPuzzleSpec);
-const noop = () => {};
+const noop = async () => {};
 let root: Root | null = null;
-const gameState = {
-  status: 'ready' as const,
+const gameState: ReturnType<typeof useGame> = {
+  status: 'ready',
   error: null,
   puzzle,
   letters: emptyGrid(puzzle),
@@ -65,6 +67,7 @@ const getSwapButton = (): HTMLButtonElement | undefined =>
   );
 
 const mountApp = async (): Promise<void> => {
+  vi.resetModules();
   document.body.innerHTML = '<div id="root"></div>';
   if (!root) root = createRoot(document.getElementById('root')!);
   await act(async () => {
@@ -81,6 +84,10 @@ describe('App', () => {
     document.body.innerHTML = '';
     gameState.canSwap = true;
     gameState.pileCount = 5;
+    gameState.completion = null;
+    gameState.judging = null;
+    gameState.score = 0;
+    gameState.opponent.score = 0;
   });
 
   it('renders the ready screen', async () => {
@@ -128,5 +135,82 @@ describe('App', () => {
 
     await act(async () => getSwapButton()?.click());
     expect(document.body.textContent).not.toContain('0 selected');
+  });
+
+  it('replaces turn controls with a gleaming gold win result', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    gameState.completion = { elapsedMs: 5000, rank: 1 };
+    gameState.score = 12;
+    gameState.opponent.score = 8;
+    await mountApp();
+
+    const result = document.querySelector('[aria-label="Game result"]');
+    expect(result?.textContent).toBe('You win!');
+    expect(result?.className).toContain('text-amber-700');
+    expect(result?.querySelector('.animate-award-gleam')).not.toBeNull();
+    const solved = [...document.querySelectorAll('[role="status"]')].find(
+      (element) => element.textContent?.includes('Solved in')
+    );
+    if (!result || !solved) throw new Error('result or solved bar missing');
+    expect(
+      result.compareDocumentPosition(solved) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    const labels = [...document.querySelectorAll('button')].map(
+      (button) => button.textContent
+    );
+    expect(labels).not.toContain('End turn→');
+    expect(labels).not.toContain('Swap');
+  });
+
+  it('shows a blue loss result without an award', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    gameState.completion = { elapsedMs: 5000, rank: 2 };
+    gameState.score = 8;
+    gameState.opponent.score = 12;
+    await mountApp();
+
+    const result = document.querySelector('[aria-label="Game result"]');
+    expect(result?.textContent).toBe('You lose');
+    expect(result?.className).toContain('text-blue-700');
+    expect(result?.querySelector('svg')).toBeNull();
+  });
+
+  it('shows a neutral result when the final scores are tied', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    gameState.completion = { elapsedMs: 5000, rank: 1 };
+    gameState.score = 8;
+    gameState.opponent.score = 8;
+    await mountApp();
+
+    const result = document.querySelector('[aria-label="Game result"]');
+    expect(result?.textContent).toBe('It’s a tie!');
+    expect(result?.className).toContain('text-ink');
+    expect(result?.querySelector('svg')).toBeNull();
+  });
+
+  it('waits for the final judging before showing the result', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    gameState.completion = { elapsedMs: 5000, rank: 1 };
+    gameState.score = 12;
+    gameState.opponent.score = 8;
+    const frame: JudgingFrame = {
+      durationMs: 650,
+      side: 'player',
+      letters: gameState.letters,
+      rack: gameState.rack,
+      score: 3,
+      opponentScore: 2,
+      correct: new Set(['1:1']),
+      wrong: new Set(),
+      word: null,
+      flying: [],
+      dealing: [],
+    };
+    gameState.judging = frame;
+    await mountApp();
+
+    expect(
+      document.querySelector('[aria-label="Game result"]')
+    ).toBeNull();
   });
 });
