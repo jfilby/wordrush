@@ -23,7 +23,11 @@ import {
   orderedEntries,
 } from '../../shared/crossword';
 import type { Difficulty } from '../../shared/difficulty';
-import { useJudging, type JudgingInput } from './useJudging';
+import {
+  useJudging,
+  type JudgementStart,
+  type JudgingInput,
+} from './useJudging';
 
 export type Cursor = CellPos & { direction: Direction };
 
@@ -175,6 +179,8 @@ export const useGame = () => {
   const scoreRef = useRef(state.score);
   const opponentScoreRef = useRef(state.opponent.score);
   const epochRef = useRef(0);
+  const turnInFlightRef = useRef(false);
+  const saveRef = useRef<Promise<void> | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [judgingInput, setJudgingInput] = useState<JudgingInput | null>(null);
   const judging = useJudging(judgingInput);
@@ -237,6 +243,7 @@ export const useGame = () => {
     if (
       state.status !== 'ready' ||
       state.completion ||
+      state.endingTurn ||
       state.switchingDifficulty ||
       !state.puzzle
     ) {
@@ -246,7 +253,7 @@ export const useGame = () => {
     if (snapshot === savedRef.current) return;
     const timer = setTimeout(() => {
       savedRef.current = snapshot;
-      void fetch('/api/game/letters', {
+      const save = fetch('/api/game/letters', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -254,9 +261,14 @@ export const useGame = () => {
           rack: state.rack,
           difficulty: state.puzzle?.difficulty,
         }),
-      }).catch((error: unknown) => {
-        console.error('Failed to save progress', error);
-      });
+      })
+        .catch((error: unknown) => {
+          console.error('Failed to save progress', error);
+        })
+        .then(() => {
+          if (saveRef.current === save) saveRef.current = null;
+        });
+      saveRef.current = save;
     }, 600);
     return () => clearTimeout(timer);
   }, [
@@ -264,6 +276,7 @@ export const useGame = () => {
     state.rack,
     state.status,
     state.completion,
+    state.endingTurn,
     state.puzzle,
     state.switchingDifficulty,
   ]);
@@ -437,58 +450,70 @@ export const useGame = () => {
     [index]
   );
 
-  const applyTurn = useCallback((data: EndTurnResponse, swapped: number) => {
-    setJudgingInput({
-      response: data,
-      before: {
-        letters: lettersRef.current,
-        rack: rackRef.current,
-        score: scoreRef.current,
-        opponentScore: opponentScoreRef.current,
-      },
-    });
-    savedRef.current = `${data.letters.join('/')}|${rackSnapshot(data.rack)}`;
-    setState((prev) => ({
-      ...prev,
-      letters: data.letters,
-      rack: data.rack,
-      pileCount: data.pileCount,
-      // Every surviving letter is now committed, so no tile is movable.
-      placements: {},
-      turn: data.turn,
-      score: data.score,
-      lastTurn: { delta: data.delta, returned: data.returned, swapped },
-      opponent: data.opponent,
-      endingTurn: false,
-    }));
-  }, []);
+  const applyTurn = useCallback(
+    (
+      data: EndTurnResponse,
+      swapped: number,
+      before: JudgementStart
+    ): void => {
+      setJudgingInput({ response: data, before });
+      savedRef.current = `${data.letters.join('/')}|${rackSnapshot(data.rack)}`;
+      setState((prev) => ({
+        ...prev,
+        letters: data.letters,
+        rack: data.rack,
+        pileCount: data.pileCount,
+        // Every surviving letter is now committed, so no tile is movable.
+        placements: {},
+        turn: data.turn,
+        score: data.score,
+        lastTurn: { delta: data.delta, returned: data.returned, swapped },
+        opponent: data.opponent,
+        endingTurn: false,
+      }));
+    },
+    []
+  );
 
   const endTurn = useCallback(async () => {
     if (
+      turnInFlightRef.current ||
       !state.puzzle ||
       state.completion ||
       state.endingTurn ||
+      state.submitting ||
       state.restarting ||
-      state.switchingDifficulty
+      state.switchingDifficulty ||
+      judging !== null
     ) {
       return;
     }
+    turnInFlightRef.current = true;
     setState((prev) => ({ ...prev, endingTurn: true, notice: null }));
     const epoch = epochRef.current;
+    await saveRef.current;
+    if (epoch !== epochRef.current) return;
+    const letters = state.letters;
+    const rack = state.rack;
     try {
       const response = await fetch('/api/game/turn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          letters: lettersRef.current,
-          rack: rackRef.current,
+          letters,
+          rack,
           difficulty: state.puzzle.difficulty,
         }),
       });
       const data: EndTurnResponse | ErrorResponse = await response.json();
       if (epoch !== epochRef.current) return;
       if (data.type === 'turn') {
-        applyTurn(data, 0);
+        applyTurn(data, 0, {
+          letters,
+          rack,
+          score: state.score,
+          opponentScore: state.opponent.score,
+        });
       } else {
         setState((prev) => ({
           ...prev,
@@ -504,19 +529,28 @@ export const useGame = () => {
         endingTurn: false,
         notice: 'Could not end your turn. Try again.',
       }));
+    } finally {
+      turnInFlightRef.current = false;
     }
   }, [
     state.puzzle,
     state.completion,
     state.endingTurn,
+    state.submitting,
     state.restarting,
     state.switchingDifficulty,
+    state.letters,
+    state.rack,
+    state.score,
+    state.opponent.score,
+    judging,
     applyTurn,
   ]);
 
   const swapTurn = useCallback(
     async (swapIds: readonly string[]): Promise<boolean> => {
       if (
+        turnInFlightRef.current ||
         !state.puzzle ||
         state.completion ||
         state.endingTurn ||
@@ -530,15 +564,20 @@ export const useGame = () => {
       ) {
         return false;
       }
+      turnInFlightRef.current = true;
       setState((prev) => ({ ...prev, endingTurn: true, notice: null }));
       const epoch = epochRef.current;
+      await saveRef.current;
+      if (epoch !== epochRef.current) return false;
+      const letters = state.letters;
+    const rack = state.rack;
       try {
         const response = await fetch('/api/game/swap', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            letters: lettersRef.current,
-            rack: rackRef.current,
+            letters,
+            rack,
             swapIds,
             difficulty: state.puzzle.difficulty,
           }),
@@ -546,7 +585,12 @@ export const useGame = () => {
         const data: EndTurnResponse | ErrorResponse = await response.json();
         if (epoch !== epochRef.current) return false;
         if (data.type === 'turn') {
-          applyTurn(data, swapIds.length);
+          applyTurn(data, swapIds.length, {
+            letters,
+            rack,
+            score: state.score,
+            opponentScore: state.opponent.score,
+          });
           return true;
         }
         setState((prev) => ({
@@ -564,6 +608,8 @@ export const useGame = () => {
           notice: 'Could not swap letters. Try again.',
         }));
         return false;
+      } finally {
+        turnInFlightRef.current = false;
       }
     },
     [
@@ -574,6 +620,10 @@ export const useGame = () => {
       state.switchingDifficulty,
       state.submitting,
       state.pileCount,
+      state.letters,
+      state.rack,
+      state.score,
+      state.opponent.score,
       judging,
       applyTurn,
     ]

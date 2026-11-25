@@ -83,6 +83,8 @@ describe('useGame', () => {
   let loaded: GameResponse;
   let turnGate: Promise<void> | null;
   let releaseTurn: (() => void) | null;
+  let saveGate: Promise<void> | null;
+  let releaseSave: (() => void) | null;
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -96,6 +98,8 @@ describe('useGame', () => {
     swaps = [];
     turnGate = null;
     releaseTurn = null;
+    saveGate = null;
+    releaseSave = null;
 
     loaded = {
       type: 'game',
@@ -169,7 +173,10 @@ describe('useGame', () => {
             },
           });
         }
-        if (url.endsWith('/api/game/letters')) return json({ type: 'saved' });
+        if (url.endsWith('/api/game/letters')) {
+          if (saveGate) await saveGate;
+          return json({ type: 'saved' });
+        }
         if (url.endsWith('/api/game/submit')) {
           const body = JSON.parse(String(init?.body)) as { letters: string[] };
           submits.push(body.letters);
@@ -214,6 +221,7 @@ describe('useGame', () => {
     act(() => root.unmount());
     container.remove();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     game = null;
   });
 
@@ -420,6 +428,74 @@ describe('useGame', () => {
       .mock.calls.find(([input]) => String(input).endsWith('/api/game/turn'));
     expect(String(turn?.[1]?.body)).toContain('"difficulty":"easy"');
     expect(turns.at(-1)?.letters).toEqual(['C..', '...', '...']);
+  });
+
+  it('waits for an in-flight save before ending the turn', async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+
+    const pending = game?.endTurn();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const calls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([input]) =>
+        String(input).endsWith('/api/game/turn')
+      );
+    expect(calls).toHaveLength(0);
+
+    releaseSave?.();
+    await act(async () => {
+      await pending;
+    });
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([input]) =>
+          String(input).endsWith('/api/game/turn')
+        )
+    ).toHaveLength(1);
+  });
+
+  it('blocks two end-turn clicks in the same tick', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    turnGate = new Promise<void>((resolve) => {
+      releaseTurn = resolve;
+    });
+    const first = game?.endTurn();
+    const second = game?.endTurn();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const calls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([input]) =>
+        String(input).endsWith('/api/game/turn')
+      );
+    expect(calls).toHaveLength(1);
+
+    releaseTurn?.();
+    await act(async () => {
+      await first;
+      await second;
+    });
+    turnGate = null;
   });
 
   it('blocks further turns while one is in flight', async () => {
