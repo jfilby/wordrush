@@ -157,11 +157,13 @@ queue at most one missing/invalid variant per member, and process up to 50
 retention records. Slow generation happens in separate one-off
 `daily-game-generation` jobs with a 25-second timeout and per-date locks.
 
-Install and upgrade queue corpus seeding. The final seed batch queues
-maintenance, which fills the horizon. Moderators can also run **Seed crossword
-corpus** and **Regenerate a daily game** from the subreddit menu. Regeneration
-requires a UTC date and difficulty; replacing an existing game requires the
-explicit force toggle.
+Install and upgrade queue corpus seeding. While the corpus is `seeding`,
+maintenance defers game generation but still performs retention cleanup; the
+final seed batch queues maintenance, which fills the horizon. Stale generation
+jobs also return `deferred` instead of recording false failures. Moderators can
+run **Seed crossword corpus** and **Regenerate a daily game** from the subreddit
+menu. Regeneration requires a UTC date and difficulty; replacing an existing
+game requires the explicit force toggle.
 
 ## Player retrieval and recovery
 

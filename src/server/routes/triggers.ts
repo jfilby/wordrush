@@ -3,7 +3,7 @@ import type { OnAppInstallRequest, TriggerResponse } from '@devvit/web/shared';
 import { context, redis, scheduler } from '@devvit/web/server';
 import { DEFAULT_DIFFICULTY } from '../../shared/difficulty';
 import { createPost } from '../core/post';
-import { runDailyMaintenance } from '../services/dailyGames/maintenance';
+import { runDailyMaintenanceWhenReady } from '../services/dailyGames/bootstrap';
 import { queueCorpusSeed } from '../services/corpus/scheduling';
 
 export const triggers = new Hono();
@@ -38,13 +38,10 @@ triggers.post('/on-app-install', async (c) => {
 
 triggers.post('/on-app-upgrade', async (c) => {
   try {
-    await queueCorpusSeed({
+    await runDailyMaintenanceWhenReady({
       store: redis,
-      schedule: (job) => scheduler.runJob(job),
-    });
-    await runDailyMaintenance({
-      store: redis,
-      schedule: (job) => scheduler.runJob(job),
+      scheduleDaily: (job) => scheduler.runJob(job),
+      scheduleCorpus: (job) => scheduler.runJob(job),
     });
     return c.json<TriggerResponse>({
       status: 'success',

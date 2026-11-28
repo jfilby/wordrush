@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
 import { redis, scheduler, type TaskRequest } from '@devvit/web/server';
 import {
+  loadCorpusManifest,
   loadCrosswordCorpus,
   loadSeedCorpus,
   seedCorpusBatch,
   seedCorpusMetadata,
 } from '../services/corpus/store';
-import { queueCorpusSeed } from '../services/corpus/scheduling';
+import { runDailyMaintenanceWhenReady } from '../services/dailyGames/bootstrap';
 import { generateDailyGame } from '../services/dailyGames/generation';
 import { runDailyMaintenance } from '../services/dailyGames/maintenance';
 import { parseDailyGameTaskData } from '../services/dailyGames/types';
@@ -56,6 +57,13 @@ schedulerRoutes.post('/corpus-seed', async (c) => {
       version: data.version,
       checksum: data.checksum,
     });
+    if (data.cursor === 0 || result.done || result.nextCursor % 2500 === 0) {
+      console.info('Corpus seed progress', {
+        cursor: result.nextCursor,
+        count: metadata.count,
+        done: result.done,
+      });
+    }
     if (!result.done) {
       await scheduler.runJob({
         name: 'corpus-seed',
@@ -77,13 +85,10 @@ schedulerRoutes.post('/corpus-seed', async (c) => {
 
 schedulerRoutes.post('/daily-maintenance', async (c) => {
   try {
-    await queueCorpusSeed({
+    const result = await runDailyMaintenanceWhenReady({
       store: redis,
-      schedule: (job) => scheduler.runJob(job),
-    });
-    const result = await runDailyMaintenance({
-      store: redis,
-      schedule: (job) => scheduler.runJob(job),
+      scheduleDaily: (job) => scheduler.runJob(job),
+      scheduleCorpus: (job) => scheduler.runJob(job),
     });
     return c.json({ status: 'ok', ...result });
   } catch (error) {
@@ -99,6 +104,10 @@ schedulerRoutes.post('/daily-game-generation', async (c) => {
     return c.json({ status: 'error', message: 'Invalid generation job' }, 400);
   }
   try {
+    const manifest = await loadCorpusManifest(redis);
+    if (manifest?.status !== 'ready') {
+      return c.json({ status: 'ok', outcome: 'deferred' });
+    }
     const result = await generateDailyGame({
       store: redis,
       target: data,
