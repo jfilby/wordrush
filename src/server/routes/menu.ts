@@ -112,6 +112,30 @@ menu.post('/daily-game-regenerate', async (c) =>
   })
 );
 
+menu.post('/daily-games-regenerate-all', async (c) =>
+  c.json<UiResponse>({
+    showForm: {
+      name: 'dailyGamesRegenerateAll',
+      form: {
+        title: 'Regenerate all existing games?',
+        description:
+          'Queue replacements for every published date and difficulty. ' +
+          'Progress and leaderboards reset as each replacement becomes ready.',
+        fields: [
+          {
+            type: 'boolean',
+            name: 'confirm',
+            label: 'Replace all published games',
+            defaultValue: false,
+          },
+        ],
+        acceptLabel: 'Regenerate all games',
+        cancelLabel: 'Cancel',
+      },
+    },
+  })
+);
+
 menu.post('/post-compact', async (c) => {
   try {
     if (!context.postId) {

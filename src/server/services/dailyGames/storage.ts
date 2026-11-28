@@ -273,6 +273,25 @@ export const registerTargets = async (
   );
 };
 
+export const publishedDailyGameTargets = async (
+  store: DailyGameRedis
+): Promise<DailyGameTarget[]> => {
+  const rows = await store.zRange(UPCOMING_KEY, 0, -1, { by: 'rank' });
+  const order = new Map(
+    DIFFICULTIES.map((difficulty, index) => [difficulty, index])
+  );
+  return rows
+    .flatMap((row) => {
+      const target = parseDailyGameMember(row.member);
+      return target === null ? [] : [target];
+    })
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        (order.get(a.difficulty) ?? 0) - (order.get(b.difficulty) ?? 0)
+    );
+};
+
 export const missingDailyGames = async (
   store: DailyGameRedis,
   now: Date

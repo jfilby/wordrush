@@ -24,25 +24,20 @@ than today minus 13 are never substituted for a missing current game.
 
 ## Corpus
 
-The bundled seed contains 20,000 unique alphabetic answers and 53,333 clues
-from distinct Open English WordNet 2025 senses, ranked with wordfreq. See
-`docs/crossword-corpus.md` for attribution, licensing, and the rebuild command.
+The bundled seed contains 14,969 unique alphabetic answers and 38,994
+reviewed clues from Open Crossword Bank 1.0.2, with wordfreq familiarity
+metadata. See `docs/crossword-corpus.md` for scoring, validation, attribution,
+licensing, and the rebuild command.
 
-Clues have a difficulty from 1 through 5 and a category. wordfreq ranking sets
-the target number of distinct associations:
+Every entry stores answer familiarity (1-5), wordfreq Zipf frequency, and 2-5
+clues with independent difficulty ratings (1-5). Easy answers require
+familiarity 4-5 and Zipf >= 3.0; Medium uses familiarity 3-4; Hard uses 1-3.
+Clue bands are independent: Easy 1-2, Medium 2-4, Hard 3-5.
 
-- Common answers: six clues.
-- Regular answers: four clues.
-- Uncommon answers: three clues.
-- Specialist answers: two clues.
-
-The builder uses all distinct senses, examples, and lexical relations available
-for an answer, so an answer may have fewer clues when its source has fewer
-suitably different associations.
-
-The seed builder rejects exact duplicate clues and clues with high token
-overlap, so associations come from different senses rather than rewordings.
-Runtime updates apply the same normalization and diversity checks.
+The generator filters answers and clues separately and never falls back across
+tier boundaries. It also rejects duplicate clue text and caps any one clue
+category at 35% of the puzzle. Runtime updates apply the same normalization,
+safety, answer-leakage, and diversity checks.
 
 Because Devvit Redis has no plain set type, `corpus:answers`, length indexes,
 and category indexes are sorted sets with score zero.
@@ -51,18 +46,19 @@ and category indexes are sorted sets with score zero.
 | ---------------------------- | --------------------------------------------------------------------- |
 | `corpus:version`             | JSON manifest: `seeding`/`ready`, version, count, checksum, timestamp |
 | `corpus:answers`             | Sorted set of normalized answers                                      |
-| `corpus:entry:{answer}`      | Entry JSON with answer and clue array                                 |
+| `corpus:entry:{answer}`      | Entry JSON with answer, familiarity, frequency, and clues             |
 | `corpus:length:{length}`     | Sorted set of answers with that length                                |
 | `corpus:category:{category}` | Sorted set of answers having a clue in that category                  |
 | `corpus:lock`                | Atomic `SET NX` seed/update token with a 10-minute expiry             |
 
 Seeding processes 500 entries per bounded scheduler job and daisy-chains the
-next batch. Existing identical JSON is not rewritten. The manifest remains
-`seeding` until the last transaction commits `ready`, so generation cannot read
-a partially seeded corpus. Re-running a completed seed with the same version
-and checksum is a no-op. `upsertCorpusEntries` supports additions and changes;
-it requires an explicitly higher corpus version and repairs category indexes
-in the same transaction.
+next batch. Existing identical JSON is not rewritten. Replacement seeds remove
+stale answers and their index memberships in bounded 500-answer cleanup
+batches. The manifest remains `seeding` until the final transaction commits
+`ready`, so generation cannot read a partially seeded corpus. Re-running a
+completed seed with the same version and checksum is a no-op.
+`upsertCorpusEntries` supports additions and changes; it requires an explicitly
+higher corpus version and repairs indexes in the same transaction.
 
 ## Deterministic generation
 
@@ -185,6 +181,10 @@ mutations behave the same way when their daily game is unavailable.
   13 through today plus 3. Without force, an existing valid game is left alone.
   With force, the form warns that progress and scores will be invalidated when
   the replacement is published.
+- **Regenerate all existing games**: reads the ready-only `games:upcoming`
+  index and queues forced replacements for every retained published variant.
+  Jobs are staggered, use a fresh batch seed, and keep each old game live until
+  its replacement is ready. A ten-minute lock prevents duplicate bulk queues.
 
-Both menu entries are declared `forUserType: "moderator"` in `devvit.json` and
+All menu entries are declared `forUserType: "moderator"` in `devvit.json` and
 use internal endpoints.

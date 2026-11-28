@@ -27,9 +27,15 @@ blocked row or column. Every row and column must contain a playable cell.
 ## Deterministic selection
 
 `generateGame(date, seed, corpus)` derives the tier from the seed's difficulty
-component and uses a seeded PRNG for word selection, layout, and clues. The
-scheduler generates each date/difficulty once and stores it in Redis. Normal
-requests never regenerate or replace a published game. See
+component and uses a seeded PRNG for word selection, layout, and clues. Answer
+familiarity and clue difficulty are filtered independently: Easy requires
+familiarity 4-5 plus Zipf >= 3.0 and clues 1-2; Medium uses familiarity 3-4 and
+clues 2-4; Hard uses familiarity 1-3 and clues 3-5. The generator never falls
+back across those boundaries. See `docs/crossword-corpus.md` for the scoring
+and validation rules.
+
+The scheduler generates each date/difficulty once and stores it in Redis.
+Normal requests never regenerate or replace a published game. See
 `docs/daily-game-generation.md` for the full lifecycle.
 
 ## Requests and storage

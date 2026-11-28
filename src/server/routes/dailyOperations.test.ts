@@ -5,6 +5,11 @@ const mock = vi.hoisted(() => ({
   queueCorpusSeed: vi.fn(async () => true),
   loadManifest: vi.fn(async () => ({ version: 1 })),
   scheduleDailyGame: vi.fn(async () => undefined),
+  schedulePublishedDailyGameRegeneration: vi.fn(async () => ({
+    dates: 2,
+    scheduled: 6,
+    failed: 0,
+  })),
   loadDailyGame: vi.fn<() => Promise<{ id: string } | null>>(async () => null),
   gameSeed: vi.fn(
     (target: { date: string; difficulty: string }) =>
@@ -29,6 +34,8 @@ vi.mock('../services/corpus/store', () => ({
 
 vi.mock('../services/dailyGames/maintenance', () => ({
   scheduleDailyGame: mock.scheduleDailyGame,
+  schedulePublishedDailyGameRegeneration:
+    mock.schedulePublishedDailyGameRegeneration,
 }));
 
 vi.mock('../services/dailyGames/storage', () => ({
@@ -41,6 +48,13 @@ import { menu } from './menu';
 
 const submit = async (body: Record<string, unknown>) =>
   await forms.request('/daily-game-regenerate-submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+const submitAll = async (body: Record<string, unknown>) =>
+  await forms.request('/daily-games-regenerate-all-submit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -116,6 +130,42 @@ describe('daily game moderator operations', () => {
         seed: '2026-11-28:hard:v1:1795867200000',
       })
     );
+  });
+
+  it('confirms bulk regeneration and queues every published game', async () => {
+    const form = await menu.request('/daily-games-regenerate-all', {
+      method: 'POST',
+    });
+    const formBody = await form.json();
+    expect(
+      formBody.showForm.form.fields.map((field: { name: string }) => field.name)
+    ).toEqual(['confirm']);
+
+    const rejected = await submitAll({ confirm: false });
+    expect(rejected.status).toBe(400);
+    expect(mock.schedulePublishedDailyGameRegeneration).not.toHaveBeenCalled();
+
+    const response = await submitAll({ confirm: true });
+    expect(response.status).toBe(200);
+    expect(mock.schedulePublishedDailyGameRegeneration).toHaveBeenCalledWith({
+      store: {},
+      schedule: expect.any(Function),
+    });
+    expect(await response.json()).toEqual({
+      showToast: 'Queued 6 replacements across 2 dates.',
+    });
+  });
+
+  it('reports when bulk regeneration finds no games', async () => {
+    mock.schedulePublishedDailyGameRegeneration.mockResolvedValue({
+      dates: 0,
+      scheduled: 0,
+      failed: 0,
+    });
+    const response = await submitAll({ confirm: true });
+    expect(await response.json()).toEqual({
+      showToast: 'No retained published games were found.',
+    });
   });
 
   it('queues corpus seeding and reports an already current corpus', async () => {

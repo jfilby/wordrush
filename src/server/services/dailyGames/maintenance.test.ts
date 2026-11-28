@@ -21,8 +21,10 @@ import {
 } from '../../../shared/dailyGame';
 import { DIFFICULTIES, GRID_SIZES } from '../../../shared/difficulty';
 import {
+  BULK_REGENERATION_LOCK_KEY,
   runDailyMaintenance,
   scheduleDailyGame,
+  schedulePublishedDailyGameRegeneration,
   type ScheduleDailyJob,
 } from './maintenance';
 import {
@@ -616,6 +618,72 @@ describe('scheduleDailyGame', () => {
       ).rejects.toThrow('Choose a date within the retained range or horizon');
     }
     expect(schedule).not.toHaveBeenCalled();
+  });
+});
+
+describe('schedulePublishedDailyGameRegeneration', () => {
+  it('queues forced replacements for every retained published variant', async () => {
+    const redis = createMemoryRedis(NOW);
+    const targets: DailyGameTarget[] = [
+      { date: '2026-11-27', difficulty: 'easy' },
+      { date: '2026-11-28', difficulty: 'medium' },
+    ];
+    for (const target of targets) {
+      redis.zAdd(UPCOMING_KEY, {
+        member: dailyGameMember(target.date, target.difficulty),
+        score: utcDayStart(target.date),
+      });
+    }
+    redis.zAdd(UPCOMING_KEY, {
+      member: '2026-11-14:hard',
+      score: utcDayStart('2026-11-14'),
+    });
+    redis.zAdd(UPCOMING_KEY, { member: 'malformed', score: NOW });
+    const jobs: Parameters<ScheduleDailyJob>[0][] = [];
+
+    const result = await schedulePublishedDailyGameRegeneration({
+      store: redis.store,
+      schedule: async (job) => {
+        jobs.push(job);
+        return `job-${jobs.length}`;
+      },
+      now: NOW_DATE,
+    });
+
+    expect(result).toEqual({ dates: 2, scheduled: 2, failed: 0 });
+    expect(jobs.map((job) => job.data)).toEqual(
+      targets.map((target) => ({
+        ...target,
+        seed: `${gameSeed(target)}:all:${NOW}`,
+        force: true,
+      }))
+    );
+    expect(jobs.map((job) => job.runAt.getTime())).toEqual([
+      NOW + 1000,
+      NOW + 2000,
+    ]);
+    expect(await redis.store.get(BULK_REGENERATION_LOCK_KEY)).toBe('active');
+    await expect(
+      schedulePublishedDailyGameRegeneration({
+        store: redis.store,
+        schedule: async () => 'duplicate',
+        now: NOW_DATE,
+      })
+    ).rejects.toThrow('already queued');
+  });
+
+  it('does nothing when no published games exist', async () => {
+    const redis = createMemoryRedis(NOW);
+    const schedule = vi.fn(async () => 'unused');
+    await expect(
+      schedulePublishedDailyGameRegeneration({
+        store: redis.store,
+        schedule,
+        now: NOW_DATE,
+      })
+    ).resolves.toEqual({ dates: 0, scheduled: 0, failed: 0 });
+    expect(schedule).not.toHaveBeenCalled();
+    expect(await redis.store.get(BULK_REGENERATION_LOCK_KEY)).toBeUndefined();
   });
 });
 

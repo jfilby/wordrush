@@ -7,14 +7,18 @@ import {
   validateCorpusEntry,
 } from './validation';
 
-const clue = (text = 'A small domesticated animal') => ({
+const clue = (text = 'A small domesticated animal.') => ({
   text,
   difficulty: 2,
   category: 'Animals',
 });
 
-const rawEntry = (clues: unknown[] = [clue()]) => ({
+const alternateClue = () => clue('A curious household companion.');
+
+const rawEntry = (clues: unknown[] = [clue(), alternateClue()]) => ({
   answer: ' c-a t 3 ',
+  familiarity: 4,
+  frequency: 4.5,
   clues,
 });
 
@@ -24,15 +28,25 @@ describe('corpus validation', () => {
     expect(normalizeCategory('  Science & Tech!! ')).toBe('science-tech');
     expect(normalizeCategory('---')).toBe('');
 
-    const input = rawEntry([{ ...clue(), category: '  Science & Tech!! ' }]);
+    const input = rawEntry([
+      { ...clue(), category: '  Science & Tech!! ' },
+      alternateClue(),
+    ]);
     const snapshot = structuredClone(input);
     expect(validateCorpusEntry(input)).toEqual({
       answer: 'CAT',
+      familiarity: 4,
+      frequency: 4.5,
       clues: [
         {
-          text: 'A small domesticated animal',
+          text: 'A small domesticated animal.',
           difficulty: 2,
           category: 'science-tech',
+        },
+        {
+          text: 'A curious household companion.',
+          difficulty: 2,
+          category: 'animals',
         },
       ],
     });
@@ -68,11 +82,47 @@ describe('corpus validation', () => {
     expect(() => validateCorpusEntry(rawEntry([value]))).toThrow();
   });
 
-  it('requires between one and eight clues', () => {
-    expect(() => validateCorpusEntry(rawEntry([]))).toThrow('at least one');
+  it.each([
+    { familiarity: 0, frequency: 4.5 },
+    { familiarity: 6, frequency: 4.5 },
+    { familiarity: 1.5, frequency: 4.5 },
+    { familiarity: 4, frequency: -1 },
+    { familiarity: 4, frequency: Number.NaN },
+    { familiarity: 4, frequency: 8.1 },
+  ])('rejects invalid answer metadata %#', (metadata) => {
+    expect(() => validateCorpusEntry({ ...rawEntry(), ...metadata })).toThrow(
+      'familiarity or frequency'
+    );
+  });
+
+  it('rejects dictionary artifacts and answer leakage', () => {
     expect(() =>
       validateCorpusEntry(
-        rawEntry(Array.from({ length: 9 }, (_, index) => clue(`Clue ${index}`)))
+        rawEntry([
+          clue('a raw dictionary definition; copied from a glossary'),
+          alternateClue(),
+        ])
+      )
+    ).toThrow('player-facing text');
+    expect(() =>
+      validateCorpusEntry(
+        rawEntry([clue('The CAT sat on the mat.'), alternateClue()])
+      )
+    ).toThrow('reveals its answer');
+  });
+
+  it('requires between two and five clues', () => {
+    expect(() => validateCorpusEntry(rawEntry([]))).toThrow('at least two');
+    expect(() => validateCorpusEntry(rawEntry([clue()]))).toThrow(
+      'at least two'
+    );
+    expect(() =>
+      validateCorpusEntry(
+        rawEntry(
+          Array.from({ length: 6 }, (_, index) =>
+            clue(`Distinct test clue number ${index}.`)
+          )
+        )
       )
     ).toThrow('too many');
   });
@@ -80,14 +130,14 @@ describe('corpus validation', () => {
   it('rejects duplicate and insufficiently diverse clue wording', () => {
     expect(() =>
       validateCorpusEntry(
-        rawEntry([clue('A large red dog'), clue(' a LARGE red DOG ')])
+        rawEntry([clue('A large red dog.'), clue(' A LARGE red DOG. ')])
       )
     ).toThrow('not diverse');
     expect(() =>
       validateCorpusEntry(
         rawEntry([
-          clue('large red dog runs quickly through green fields'),
-          clue('large red dog runs slowly through green fields'),
+          clue('Large red dog runs quickly through green fields.'),
+          clue('Large red dog runs slowly through green fields.'),
         ])
       )
     ).toThrow('not diverse');

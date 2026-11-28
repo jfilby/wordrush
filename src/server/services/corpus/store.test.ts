@@ -3,6 +3,7 @@ import {
   CORPUS_ANSWERS_KEY,
   CORPUS_LOCK_KEY,
   CORPUS_SEED_BATCH_SIZE,
+  CORPUS_VERSION_KEY,
   corpusChecksum,
   loadCorpusManifest,
   loadCrosswordCorpus,
@@ -19,11 +20,27 @@ let nextVersion = 100;
 const entry = (
   answer: string,
   category: string = 'places',
-  text: string = `Clue for ${answer}`
+  text: string = 'A simple test clue.'
 ): CrosswordEntry => ({
   answer,
-  clues: [{ text, difficulty: 2, category }],
+  familiarity: 4,
+  frequency: 4.5,
+  clues: [
+    { text, difficulty: 2, category },
+    { text: 'Another test clue.', difficulty: 3, category },
+  ],
 });
+
+const testAnswer = (index: number): string => {
+  let value = index + 1;
+  let suffix = '';
+  while (value > 0) {
+    value -= 1;
+    suffix = String.fromCharCode(65 + (value % 26)) + suffix;
+    value = Math.floor(value / 26);
+  }
+  return `WORD${suffix}`;
+};
 
 const seed = async (
   store: MemoryRedis,
@@ -32,14 +49,26 @@ const seed = async (
 ) => {
   const entries = prepareCorpusEntries(values);
   const checksum = corpusChecksum(entries);
-  const result = await seedCorpusBatch({
+  let cursor = 0;
+  let result = await seedCorpusBatch({
     store,
     entries,
-    cursor: 0,
+    cursor,
     version,
     checksum,
     now: NOW,
   });
+  while (!result.done) {
+    cursor = result.nextCursor;
+    result = await seedCorpusBatch({
+      store,
+      entries,
+      cursor,
+      version,
+      checksum,
+      now: NOW,
+    });
+  }
   expect(result.done).toBe(true);
   return { entries, checksum, version };
 };
@@ -51,7 +80,7 @@ describe('corpus seeding', () => {
   it('seeds in batches and blocks loading until ready', async () => {
     const store = createMemoryRedis(NOW);
     const entries = Array.from({ length: 501 }, (_, index) =>
-      entry(`WORD${index.toString(36).toUpperCase()}`)
+      entry(testAnswer(index))
     );
     const version = (nextVersion += 1);
     const checksum = corpusChecksum(entries);
@@ -94,7 +123,7 @@ describe('corpus seeding', () => {
     const store = createMemoryRedis(NOW);
     const cat = entry('CAT', 'animals');
     await seed(store, [cat, entry('DOG', 'animals')]);
-    const dog = entry('DOG', 'animals', 'A loyal domesticated pet');
+    const dog = entry('DOG', 'animals', 'A loyal domesticated pet.');
     const fox = entry('FOX', 'animals');
     const writeStart = store.writtenKeys.length;
     const version = (nextVersion += 1);
@@ -123,10 +152,104 @@ describe('corpus seeding', () => {
     ]);
   });
 
+  it('removes stale answers in bounded batches when replacing a seed', async () => {
+    const store = createMemoryRedis(NOW);
+    const oldEntries = Array.from({ length: 501 }, (_, index) =>
+      entry(testAnswer(index))
+    );
+    const oldVersion = (nextVersion += 1);
+    await seed(store, oldEntries, oldVersion);
+
+    const fresh = prepareCorpusEntries([entry('CAT')]);
+    const version = oldVersion + 1;
+    const checksum = corpusChecksum(fresh);
+    const first = await seedCorpusBatch({
+      store,
+      entries: fresh,
+      cursor: 0,
+      version,
+      checksum,
+      now: NOW,
+    });
+    expect(first).toEqual({ nextCursor: 1, done: false, changed: 1 });
+
+    const last = await seedCorpusBatch({
+      store,
+      entries: fresh,
+      cursor: first.nextCursor,
+      version,
+      checksum,
+      now: NOW,
+    });
+    expect(last).toEqual({ nextCursor: 1, done: true, changed: 0 });
+    expect(await store.zCard(CORPUS_ANSWERS_KEY)).toBe(1);
+    expect(await members(store, CORPUS_ANSWERS_KEY)).toEqual(['CAT']);
+    expect(await store.get('corpus:entry:CAT')).toBe(JSON.stringify(fresh[0]));
+    expect(await store.get('corpus:entry:WORDA')).toBeUndefined();
+    expect(await members(store, 'corpus:length:4')).toEqual([]);
+    expect(await loadCorpusManifest(store)).toMatchObject({
+      status: 'ready',
+      version,
+      count: 1,
+    });
+    const loaded = await loadCrosswordCorpus(store, NOW);
+    expect([...loaded.entries.keys()]).toEqual(['CAT']);
+  });
+
+  it('cleans legacy entries that predate familiarity metadata', async () => {
+    const store = createMemoryRedis(NOW);
+    await store.set(
+      'corpus:entry:OLDDOG',
+      JSON.stringify({
+        answer: 'OLDDOG',
+        clues: [{ text: 'An old clue.', difficulty: 2, category: 'animals' }],
+      })
+    );
+    await store.set(
+      'corpus:entry:CAT',
+      JSON.stringify({
+        answer: 'CAT',
+        clues: [{ text: 'A legacy clue.', difficulty: 2, category: 'animals' }],
+      })
+    );
+    await store.zAdd(CORPUS_ANSWERS_KEY, { member: 'OLDDOG', score: 0 });
+    await store.zAdd(CORPUS_ANSWERS_KEY, { member: 'CAT', score: 0 });
+    await store.zAdd('corpus:length:6', { member: 'OLDDOG', score: 0 });
+    await store.zAdd('corpus:length:3', { member: 'CAT', score: 0 });
+    await store.zAdd('corpus:category:animals', { member: 'OLDDOG', score: 0 });
+    await store.zAdd('corpus:category:animals', { member: 'CAT', score: 0 });
+    await store.set(
+      CORPUS_VERSION_KEY,
+      JSON.stringify({
+        status: 'ready',
+        version: 1,
+        count: 2,
+        checksum: 'legacy',
+        seededAt: NOW,
+      })
+    );
+
+    const fresh = prepareCorpusEntries([entry('CAT')]);
+    const result = await seedCorpusBatch({
+      store,
+      entries: fresh,
+      cursor: 0,
+      version: 2,
+      checksum: corpusChecksum(fresh),
+      now: NOW,
+    });
+
+    expect(result.done).toBe(true);
+    expect(await store.get('corpus:entry:OLDDOG')).toBeUndefined();
+    expect(await members(store, 'corpus:length:6')).toEqual([]);
+    expect(await members(store, 'corpus:category:animals')).toEqual([]);
+    expect(await members(store, CORPUS_ANSWERS_KEY)).toEqual(['CAT']);
+  });
+
   it('allows a newer seed to supersede an interrupted old seed', async () => {
     const store = createMemoryRedis(NOW);
     const entries = Array.from({ length: 501 }, (_, index) =>
-      entry(`WORD${index.toString(36).toUpperCase()}`)
+      entry(testAnswer(index))
     );
     const oldVersion = (nextVersion += 1);
     await seedCorpusBatch({
@@ -138,7 +261,7 @@ describe('corpus seeding', () => {
       now: NOW,
     });
     const updated = [...entries];
-    updated[0] = entry('WORD0', 'places', 'Updated association');
+    updated[0] = entry('WORD0', 'places', 'Updated association.');
     const version = (nextVersion += 1);
     const result = await seedCorpusBatch({
       store,
@@ -218,8 +341,8 @@ describe('corpus updates and indexes', () => {
   it('rejects duplicate normalized answers and sorts entries', () => {
     expect(() =>
       prepareCorpusEntries([
-        { answer: ' cat ', clues: entry('CAT').clues },
-        { answer: 'C-A-T', clues: entry('CAT').clues },
+        { ...entry('CAT'), answer: ' cat ' },
+        { ...entry('CAT'), answer: 'C-A-T' },
       ])
     ).toThrow('Duplicate corpus answer: CAT');
     expect(
@@ -299,7 +422,7 @@ describe('corpus updates and indexes', () => {
         entry('DOG', 'animals'),
       ]);
       const entries = [
-        entry('CAT', 'animals', 'A small domesticated feline'),
+        entry('CAT', 'animals', 'A small domesticated feline.'),
         entry('DOG', 'motion'),
       ];
 

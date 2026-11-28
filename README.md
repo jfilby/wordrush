@@ -85,9 +85,11 @@ another date's puzzle.
 
 ### Daily generation and corpus
 
-The bundled corpus has 20,000 answers and 53,333 distinct-sense clues. The
-procedural generator uses a seeded PRNG, intersecting placements, backtracking,
-and strict validation. No external AI API or secret is required.
+The bundled corpus has 14,969 answers and 38,994 reviewed clues from Open
+Crossword Bank, with wordfreq familiarity metadata. The procedural generator
+uses independent answer and clue difficulty gates, a seeded PRNG, intersecting
+placements, backtracking, and strict validation. No external AI API or secret
+is required.
 
 See `docs/daily-game-generation.md` for the four-day horizon, atomic publication
 state machine, retention, and recovery behavior. See

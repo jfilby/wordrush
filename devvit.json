@@ -43,6 +43,13 @@
         "endpoint": "/internal/menu/daily-game-regenerate"
       },
       {
+        "label": "Regenerate all existing games",
+        "description": "Replace every published daily game with the current corpus",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/daily-games-regenerate-all"
+      },
+      {
         "label": "Seed crossword corpus",
         "description": "Idempotently seed or repair the answer and clue corpus",
         "location": "subreddit",
@@ -53,7 +60,8 @@
   },
   "forms": {
     "postCreate": "/internal/form/post-create-submit",
-    "dailyGameRegenerate": "/internal/form/daily-game-regenerate-submit"
+    "dailyGameRegenerate": "/internal/form/daily-game-regenerate-submit",
+    "dailyGamesRegenerateAll": "/internal/form/daily-games-regenerate-all-submit"
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install",

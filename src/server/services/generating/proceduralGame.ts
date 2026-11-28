@@ -1,3 +1,4 @@
+import { answerFitsDifficulty, clueFitsDifficulty } from '../corpus/scoring';
 import type {
   CorpusClue,
   CrosswordCorpus,
@@ -30,7 +31,7 @@ const MAX_RESTARTS = 16;
 const MAX_SEARCH_NODES = 4_000;
 const MAX_WORD_OPTIONS = 48;
 const MAX_CENTRAL_WORDS = 96;
-const MAX_CORPUS_CLUE_LENGTH = 180;
+const MAX_CORPUS_CLUE_LENGTH = 140;
 const CLUE_TARGET_LEVEL: Readonly<Record<Difficulty, number>> = {
   easy: 1,
   medium: 3,
@@ -41,6 +42,7 @@ const MIN_OPEN_RATIO: Readonly<Record<Difficulty, number>> = {
   medium: 0.5,
   hard: 0.4,
 };
+const MAX_CATEGORY_SHARE = 0.35;
 
 /** Compact standard layouts with orthogonal word intersections. */
 const BASE_PATTERNS: Readonly<Record<Difficulty, readonly string[]>> = {
@@ -67,96 +69,16 @@ const BASE_PATTERNS: Readonly<Record<Difficulty, readonly string[]>> = {
   ],
 };
 
-/** Approximate English letter frequency, used to favor common answers. */
-const LETTER_LOG_FREQUENCY: Readonly<Record<string, number>> = {
-  A: 2.08,
-  B: 1.49,
-  C: 2.27,
-  D: 2.33,
-  E: 2.78,
-  F: 1.62,
-  G: 1.97,
-  H: 2.36,
-  I: 2.46,
-  J: 0.21,
-  K: 0.77,
-  L: 2.02,
-  M: 2.41,
-  N: 2.38,
-  O: 2.43,
-  P: 1.93,
-  Q: 0.1,
-  R: 2.37,
-  S: 2.63,
-  T: 2.71,
-  U: 1.75,
-  V: 0.49,
-  W: 1.2,
-  X: 0.15,
-  Y: 1.59,
-  Z: 0.07,
-};
-const COMMON_BIGRAMS = new Set([
-  'th',
-  'he',
-  'in',
-  'er',
-  'an',
-  're',
-  'on',
-  'at',
-  'en',
-  'nd',
-  'ti',
-  'es',
-  'or',
-  'te',
-  'of',
-  'ed',
-  'is',
-  'it',
-  'al',
-  'ar',
-  'st',
-  'to',
-  'nt',
-  'ng',
-  'se',
-  'ha',
-  'as',
-  'ou',
-  'io',
-  'le',
-  've',
-  'co',
-  'me',
-  'de',
-  'hi',
-  'ri',
-  'ro',
-  'ic',
-  'ne',
-  'ea',
-  'ra',
-  'ce',
-  'li',
-  'ch',
-  'll',
-  'be',
-  'ma',
-  'si',
-  'om',
-  'ur',
-]);
-
 type Word = {
   readonly answer: string;
   readonly clue: CorpusClue;
-  readonly commonScore: number;
+  readonly selectionScore: number;
 };
 
 type NormalizedEntry = {
   readonly answer: string;
+  readonly familiarity: number;
+  readonly frequency: number;
   readonly clues: readonly CorpusClue[];
 };
 
@@ -196,6 +118,8 @@ type SearchState = {
   readonly grid: string[];
   readonly placements: ReadonlyMap<string, Word>;
   readonly used: ReadonlySet<string>;
+  readonly usedClues: ReadonlySet<string>;
+  readonly categoryCounts: ReadonlyMap<string, number>;
 };
 
 const compareText = (a: string, b: string): number =>
@@ -210,16 +134,6 @@ const fnv1a = (value: string): number => {
   return hash >>> 0;
 };
 
-const commonWordScore = (answer: string): number => {
-  let letters = 0;
-  for (const letter of answer) letters += LETTER_LOG_FREQUENCY[letter] ?? 0;
-  let bigrams = 0;
-  for (let index = 0; index < answer.length - 1; index += 1) {
-    if (COMMON_BIGRAMS.has(answer.slice(index, index + 2))) bigrams += 1;
-  }
-  return letters / answer.length + bigrams * 0.35;
-};
-
 const isCorpusClue = (value: unknown): value is CorpusClue =>
   isRecord(value) &&
   typeof value.text === 'string' &&
@@ -232,6 +146,14 @@ const isCorpusClue = (value: unknown): value is CorpusClue =>
 const isCrosswordEntry = (value: unknown): value is CrosswordEntry =>
   isRecord(value) &&
   typeof value.answer === 'string' &&
+  typeof value.familiarity === 'number' &&
+  Number.isInteger(value.familiarity) &&
+  value.familiarity >= 1 &&
+  value.familiarity <= 5 &&
+  typeof value.frequency === 'number' &&
+  Number.isFinite(value.frequency) &&
+  value.frequency >= 0 &&
+  value.frequency <= 8 &&
   Array.isArray(value.clues) &&
   value.clues.every(isCorpusClue);
 
@@ -317,7 +239,12 @@ const normalizeCorpus = (corpus: CrosswordCorpus): NormalizedCorpus => {
         compareText(a.text, b.text) ||
         compareText(a.category, b.category)
     );
-    entries.set(answer, { answer, clues });
+    entries.set(answer, {
+      answer,
+      familiarity: value.familiarity,
+      frequency: value.frequency,
+      clues,
+    });
   }
 
   const byLength = new Map<number, string[]>();
@@ -360,11 +287,15 @@ const selectClue = (
 ): CorpusClue | undefined => {
   if (entry === undefined) return undefined;
   const target = CLUE_TARGET_LEVEL[difficulty];
+  const eligible = entry.clues.filter((clue) =>
+    clueFitsDifficulty(clue, difficulty)
+  );
+  if (eligible.length === 0) return undefined;
   let distance = Number.POSITIVE_INFINITY;
-  for (const clue of entry.clues) {
+  for (const clue of eligible) {
     distance = Math.min(distance, Math.abs(clue.difficulty - target));
   }
-  const choices = entry.clues.filter(
+  const choices = eligible.filter(
     (clue) => Math.abs(clue.difficulty - target) === distance
   );
   return choices[fnv1a(`${hash}:${entry.answer}`) % choices.length];
@@ -381,12 +312,18 @@ const createCandidateIndex = (
   for (const length of [...lengths].sort((a, b) => a - b)) {
     const words: Word[] = [];
     for (const answer of corpus.byLength.get(length) ?? []) {
-      const clue = selectClue(corpus.entries.get(answer), difficulty, hash);
+      const entry = corpus.entries.get(answer);
+      if (entry === undefined || !answerFitsDifficulty(entry, difficulty)) {
+        continue;
+      }
+      const clue = selectClue(entry, difficulty, hash);
       if (clue === undefined) continue;
-      words.push({ answer, clue, commonScore: commonWordScore(answer) });
+      const selectionScore = entry.familiarity * 100 + entry.frequency * 10;
+      words.push({ answer, clue, selectionScore });
     }
     words.sort(
-      (a, b) => b.commonScore - a.commonScore || compareText(a.answer, b.answer)
+      (a, b) =>
+        b.selectionScore - a.selectionScore || compareText(a.answer, b.answer)
     );
     byLength.set(length, words);
   }
@@ -637,6 +574,14 @@ const filledIntersections = (
   }).length;
 };
 
+const categoryLimit = (pattern: PatternInfo): number =>
+  Math.max(2, Math.ceil(pattern.slots.length * MAX_CATEGORY_SHARE));
+
+const canUseClue = (word: Word, state: SearchState, limit: number): boolean => {
+  if (state.usedClues.has(word.clue.text)) return false;
+  return (state.categoryCounts.get(word.clue.category) ?? 0) < limit;
+};
+
 const candidatePool = (
   pattern: PatternInfo,
   slotIndex: number,
@@ -658,15 +603,19 @@ const candidatePool = (
     if (bucket !== undefined && bucket.length < pool.length) pool = bucket;
   }
   if (intersections === 0 && state.placements.size > 0) return [];
+  const limit = categoryLimit(pattern);
   const candidates = pool.filter((word) => {
-    if (state.used.has(word.answer)) return false;
+    if (state.used.has(word.answer) || !canUseClue(word, state, limit)) {
+      return false;
+    }
     return slot.cells.every((cell, offset) => {
       const current = state.grid[cell.row * pattern.size + cell.col];
       return current === '.' || current === word.answer[offset];
     });
   });
   const rank = (word: Word): number =>
-    word.commonScore * 10_000 + (fnv1a(`${searchSeed}:${word.answer}`) % 1_000);
+    word.selectionScore * 10_000 +
+    (fnv1a(`${searchSeed}:${word.answer}`) % 1_000);
   candidates.sort(
     (a, b) => rank(b) - rank(a) || compareText(a.answer, b.answer)
   );
@@ -694,7 +643,14 @@ const placeWord = (
   placements.set(slot.key, word);
   const used = new Set(state.used);
   used.add(word.answer);
-  return { grid, placements, used };
+  const usedClues = new Set(state.usedClues);
+  usedClues.add(word.clue.text);
+  const categoryCounts = new Map(state.categoryCounts);
+  categoryCounts.set(
+    word.clue.category,
+    (categoryCounts.get(word.clue.category) ?? 0) + 1
+  );
+  return { grid, placements, used, usedClues, categoryCounts };
 };
 
 const searchLayout = (
@@ -827,6 +783,9 @@ const finalizeGame = (
   if (crossword.entries.length !== pattern.slots.length) return null;
 
   const answers = new Set<string>();
+  const usedClues = new Set<string>();
+  const categoryCounts = new Map<string, number>();
+  const limit = categoryLimit(pattern);
   for (const entry of crossword.entries) {
     if (entry.length < 3) return null;
     const key = `${entry.direction}:${entry.row}:${entry.col}`;
@@ -852,10 +811,17 @@ const finalizeGame = (
       expectedClue.text !== word.clue.text ||
       expectedClue.difficulty !== word.clue.difficulty ||
       expectedClue.category !== word.clue.category ||
-      entry.clue !== expectedClue.text
+      entry.clue !== expectedClue.text ||
+      usedClues.has(word.clue.text) ||
+      (categoryCounts.get(word.clue.category) ?? 0) >= limit
     ) {
       return null;
     }
+    usedClues.add(word.clue.text);
+    categoryCounts.set(
+      word.clue.category,
+      (categoryCounts.get(word.clue.category) ?? 0) + 1
+    );
   }
   return {
     id: target.id,
@@ -915,6 +881,8 @@ export const generateGame = (
       grid: [...pattern.grid],
       placements: new Map(),
       used: new Set(),
+      usedClues: new Set(),
+      categoryCounts: new Map(),
     });
     const searchSeed = (hash + Math.imul(restart + 1, 0x9e3779b9)) >>> 0;
     const state = searchLayout(pattern, index, searchSeed, initial);

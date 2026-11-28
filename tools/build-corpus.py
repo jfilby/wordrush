@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build the bundled WordRush corpus from Open English WordNet JSON.
+"""Build the accessible WordRush corpus from reviewed crossword clues.
 
 Usage:
-  python3 tools/build-corpus.py /path/to/english-wordnet-2025-json.zip \
-      /path/to/wordfreq-en-25000-log.json
+  python3 tools/build-corpus.py \
+      /path/to/wordfreq-en-25000-log.json \
+      /path/to/open-crossword-bank-1.0.2.tgz
 
 The output is deterministic and contains no generated crossword grids.
 """
@@ -14,63 +15,15 @@ import json
 import math
 import re
 import sys
+import tarfile
 import unicodedata
-import zipfile
 from collections import defaultdict
 from pathlib import Path
 
-VERSION = 2
-TARGET_ANSWERS = 20_000
+VERSION = 3
+BANK_VERSION = "1.0.2"
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "src/server/services/corpus/seed.json"
-
-CATEGORIES = {
-    "adj.all": "qualities",
-    "adj.pert": "qualities",
-    "adj.ppl": "qualities",
-    "adv.all": "qualities",
-    "noun.act": "actions",
-    "noun.animal": "animals",
-    "noun.artifact": "objects",
-    "noun.attribute": "qualities",
-    "noun.body": "body",
-    "noun.cognition": "mind",
-    "noun.communication": "communication",
-    "noun.event": "events",
-    "noun.feeling": "emotions",
-    "noun.food": "food",
-    "noun.group": "groups",
-    "noun.location": "places",
-    "noun.motive": "mind",
-    "noun.object": "objects",
-    "noun.person": "people",
-    "noun.phenomenon": "nature",
-    "noun.plant": "plants",
-    "noun.possession": "possessions",
-    "noun.process": "processes",
-    "noun.quantity": "quantities",
-    "noun.relation": "relations",
-    "noun.shape": "shapes",
-    "noun.state": "states",
-    "noun.substance": "substances",
-    "noun.time": "time",
-    "noun.Tops": "general",
-    "verb.body": "body",
-    "verb.change": "changes",
-    "verb.cognition": "mind",
-    "verb.communication": "communication",
-    "verb.competition": "competition",
-    "verb.consumption": "consumption",
-    "verb.contact": "contact",
-    "verb.creation": "creation",
-    "verb.emotion": "emotions",
-    "verb.motion": "motion",
-    "verb.perception": "perception",
-    "verb.possession": "possessions",
-    "verb.social": "social",
-    "verb.stative": "states",
-    "verb.weather": "weather",
-}
 
 BLOCKED = {
     "anal", "anus", "arse", "ass", "bastard", "bitch", "boob", "breast",
@@ -81,266 +34,284 @@ BLOCKED = {
     "slut", "sperm", "testicle", "testis", "titty", "vagina", "vomit", "whore",
 }
 
+STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in",
+    "is", "it", "of", "on", "or", "that", "the", "to", "with",
+}
+
+ANSWER_RANGES = {
+    "easy": (4, 5),
+    "medium": (3, 4),
+    "hard": (1, 3),
+}
+
+CLUE_RANGES = {
+    "easy": (1, 2),
+    "medium": (2, 4),
+    "hard": (3, 5),
+}
+
+DICTIONARY_ARTIFACT = re.compile(
+    r"[;<>\[\]{}]|\b(?:etc\.?|i\.e\.?|e\.g\.?|cf\.?|viz\.?)\b", re.I
+)
+
 
 def clean_text(value: str) -> str:
     value = unicodedata.normalize("NFKC", value)
     value = value.replace("‘", "'").replace("’", "'")
     value = value.replace("“", '"').replace("”", '"')
-    value = re.sub(r"\s+", " ", value).strip()
-    return value
+    return re.sub(r"\s+", " ", value).strip()
 
 
-def answer_form(word: str) -> bool:
-    return (
-        3 <= len(word) <= 12
-        and word.isascii()
-        and word.isalpha()
-        and word[0].islower()
-        and word.lower() not in BLOCKED
-    )
-
-
-def clue_text(word: str, definition: str) -> str | None:
-    text = re.sub(r"^\([^)]*\)\s*", "", clean_text(definition))
-    pattern = re.compile(r"\b" + re.escape(word) + r"(?:'s|s)?\b", re.I)
-    text = pattern.sub("_____", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    if len(text) < 16 or len(text) > 180:
-        return None
-    if len(word) >= 4 and re.search(re.escape(word), text, re.I):
-        return None
-    if text.count("_____") > 2:
-        return None
-    if len(text) > 150:
-        text = text[:147].rsplit(" ", 1)[0].rstrip(" ,;:") + "..."
+def normalize_clue(value: str) -> str:
+    text = re.sub(r"_{3,}", "_____", clean_text(value))
+    if text and text[0].islower():
+        text = text[0].upper() + text[1:]
+    if text and not re.search(r"[.!?][\"']?$", text):
+        text += "."
     return text
 
 
 def tokens(text: str) -> set[str]:
-    stop = {
-        "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
-        "in", "is", "it", "of", "on", "or", "that", "the", "to", "with",
-    }
-    return {
-        item for item in re.findall(r"[a-z]+", text.lower())
-        if item not in stop
-    }
+    return set(re.findall(r"[a-z]+", text.lower()))
 
 
-def diverse(existing: list[dict], candidate: dict) -> bool:
-    words = tokens(candidate["text"])
-    if len(words) < 3:
+def content_tokens(text: str) -> set[str]:
+    return tokens(text) - STOP_WORDS
+
+
+def diverse(left: str, right: str) -> bool:
+    first = content_tokens(left)
+    second = content_tokens(right)
+    union = first | second
+    if not union:
         return False
-    for clue in existing:
-        other = tokens(clue["text"])
-        union = words | other
-        score = len(words & other) / len(union) if union else 1
-        if score >= 0.72:
+    return len(first & second) / len(union) < 0.65
+
+
+def leaks_answer(answer: str, text: str) -> bool:
+    lower = text.lower()
+    if len(answer) >= 4:
+        return answer in lower
+    return re.search(r"\b" + re.escape(answer) + r"\b", lower) is not None
+
+
+def valid_clue(
+    answer: str,
+    clue: dict,
+    frequency: dict[str, float],
+) -> bool:
+    if clue.get("type") == "synonym":
+        synonym = clue["text"].lower().rstrip(".")
+        if len(tokens(synonym)) != 1 or synonym not in frequency:
             return False
-    return True
+    text = clue["text"]
+    if not 8 <= len(text) <= 140:
+        return False
+    if any(
+        ord(character) < 0x20 or ord(character) == 0x7f
+        for character in text
+    ):
+        return False
+    if DICTIONARY_ARTIFACT.search(text):
+        return False
+    if text.count("_____") > 1:
+        return False
+    if not re.search(r"[.!?][\"']?$", text):
+        return False
+    if not re.match(r"^[A-Z\"_']", text):
+        return False
+    if leaks_answer(answer, text):
+        return False
+    return not (tokens(text) & BLOCKED)
 
 
-def difficulty_for(index: int, total: int, text: str, category: str) -> int:
-    value = 1 + min(3, math.floor(index * 4 / max(1, total)))
-    if len(text) > 120:
-        value += 1
-    if category in {"cognition", "communication", "qualities", "relations"}:
-        value += 1
-    return max(1, min(5, value))
+def add_clue(clues: list[dict], candidate: dict) -> None:
+    if len(clues) >= 5:
+        return
+    if any(not diverse(candidate["text"], clue["text"]) for clue in clues):
+        return
+    clues.append(candidate)
 
 
-def build(archive: Path, frequency_path: Path | None = None) -> dict:
-    frequency: dict[str, float] = {}
-    if frequency_path is not None:
-        rows = json.loads(frequency_path.read_text(encoding="utf-8"))
-        frequency = {word: value for word, value in rows}
-    synsets: dict[str, dict] = {}
-    with zipfile.ZipFile(archive) as source:
-        for name in source.namelist():
-            if name.startswith("entries-"):
+def load_bank(path: Path) -> list[dict]:
+    pattern = re.compile(
+        r"package/src/data/en/enriched/len-\d+/tier-\d+\.ts"
+    )
+    entries: dict[str, dict] = {}
+    with tarfile.open(path, "r:gz") as source:
+        for member in source.getmembers():
+            if not member.isfile() or pattern.fullmatch(member.name) is None:
                 continue
-            if not (name.startswith("noun.") or name.startswith("verb.") or
-                    name.startswith("adj.") or name.startswith("adv.")):
+            handle = source.extractfile(member)
+            if handle is None:
                 continue
-            category = CATEGORIES.get(name.removesuffix(".json"))
-            if category is None:
-                continue
-            for synset, record in json.loads(source.read(name)).items():
-                synsets[synset] = {"category": category, "record": record}
-
-        candidates = []
-        for name in sorted(source.namelist()):
-            if not name.startswith("entries-"):
-                continue
-            for word, parts in json.loads(source.read(name)).items():
-                if not answer_form(word):
+            for line in handle.read().decode("utf-8").splitlines():
+                text = line.strip().rstrip(",")
+                if not text.startswith('{"id":'):
                     continue
-                senses = []
-                for part, record in parts.items():
-                    for sense in record.get("sense", []):
-                        synset = synsets.get(sense["synset"])
-                        if synset is not None:
-                            senses.append((part, synset))
-                if not senses:
-                    continue
-                clues = []
-                seen = set()
-                categories = set()
-                for index, (part, synset) in enumerate(senses):
-                    record = synset["record"]
-                    definitions = [
-                        item for item in record.get("definition", [])
-                        if isinstance(item, str)
-                    ]
-                    examples = [
-                        item for item in record.get("example", [])
-                        if isinstance(item, str)
-                    ]
-                    for definition in [*definitions, *examples]:
-                        text = clue_text(word, definition)
-                        if text is None or text in seen:
-                            continue
-                        clue = {
-                            "text": text,
-                            "difficulty": difficulty_for(
-                                index, len(senses), text, synset["category"]
-                            ),
-                            "category": synset["category"],
-                        }
-                        if not diverse(clues, clue):
-                            continue
-                        clues.append(clue)
-                        seen.add(text)
-                        categories.add(synset["category"])
-                for sense_index, (_, synset) in enumerate(senses):
-                    for hypernym in synset["record"].get("hypernym", [])[:4]:
-                        parent = synsets.get(hypernym)
-                        if parent is None:
-                            continue
-                        for member in parent["record"].get("members", []):
-                            if (
-                                not isinstance(member, str)
-                                or not re.fullmatch(r"[a-z ]+", member)
-                                or len(member) > 30
-                                or member == word
-                                or re.search(
-                                    r"\b" + re.escape(word) + r"\b", member
-                                )
-                            ):
-                                continue
-                            text = f"A kind of {member}"
-                            clue = {
-                                "text": text,
-                                "difficulty": difficulty_for(
-                                    len(senses) + sense_index,
-                                    len(senses) * 2,
-                                    text,
-                                    parent["category"],
-                                ),
-                                "category": parent["category"],
-                            }
-                            if text not in seen and diverse(clues, clue):
-                                clues.append(clue)
-                                seen.add(text)
-                            break
-                for relation, prefix in [
-                    ("antonym", "The opposite of "),
-                    ("domain_topic", "In the field of "),
-                ]:
-                    for related in synset["record"].get(relation, [])[:2]:
-                        target = synsets.get(related)
-                        if target is None:
-                            continue
-                        for member in target["record"].get("members", []):
-                            if (
-                                not isinstance(member, str)
-                                or not re.fullmatch(r"[a-z ]+", member)
-                                or len(member) > 30
-                                or member == word
-                                or re.search(
-                                    r"\b" + re.escape(word) + r"\b", member
-                                )
-                            ):
-                                continue
-                            text = prefix + member
-                            clue = {
-                                "text": text,
-                                "difficulty": difficulty_for(
-                                    len(senses) + sense_index,
-                                    len(senses) * 2,
-                                    text,
-                                    target["category"],
-                                ),
-                                "category": target["category"],
-                            }
-                            if text not in seen and diverse(clues, clue):
-                                clues.append(clue)
-                                seen.add(text)
-                            break
-                if not clues:
-                    continue
-                count = len(senses)
-                rank = frequency.get(word)
-                if rank is not None and rank > -9.2:
-                    wanted, tier = 6, 0
-                elif rank is not None and rank > -11.5:
-                    wanted, tier = 4, 1
-                elif rank is not None and rank > -13.8:
-                    wanted, tier = 3, 2
-                elif count >= 5:
-                    wanted, tier = 4, 1
-                elif count >= 3:
-                    wanted, tier = 3, 2
-                else:
-                    wanted, tier = 2, 3
-                selected = []
-                used_categories = set()
-                for clue in clues:
-                    if clue["category"] not in used_categories:
-                        selected.append(clue)
-                        used_categories.add(clue["category"])
-                    if len(selected) == wanted:
-                        break
-                for clue in clues:
-                    if len(selected) == wanted:
-                        break
-                    if clue not in selected:
-                        selected.append(clue)
-                candidates.append({
-                    "answer": word.upper(),
-                    "clues": selected,
-                    "_rank": (
-                        -frequency.get(word, -100.0),
-                        tier,
-                        -count,
-                        -len(categories),
-                        len(word),
-                        word,
-                    ),
-                })
+                row = json.loads(text)
+                word = row.get("word", "").lower()
+                if word in entries:
+                    raise RuntimeError(
+                        f"Duplicate crossword bank answer: {word}"
+                    )
+                entries[word] = row
+    return [entries[word] for word in sorted(entries)]
 
-    candidates.sort(key=lambda entry: entry["_rank"])
-    chosen = []
-    per_length = defaultdict(int)
-    for entry in candidates:
-        length = len(entry["answer"])
-        if per_length[length] >= 4_000:
+
+def load_frequency(path: Path) -> dict[str, float]:
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        word: round(value / math.log(10) + 9, 4)
+        for word, value in rows
+        if isinstance(word, str) and word.isalpha()
+    }
+
+
+def frequency_rating(zipf: float) -> int:
+    if zipf >= 6:
+        return 5
+    if zipf >= 4.5:
+        return 4
+    if zipf >= 3:
+        return 3
+    if zipf >= 1.5:
+        return 2
+    return 1
+
+
+def usage_rating(tier: int) -> int:
+    return {1: 4, 2: 3, 3: 2, 4: 1, 5: 1}[tier]
+
+
+def familiarity(word: str, tier: int, frequency: dict[str, float]) -> int:
+    zipf = frequency.get(word, 0)
+    frequency_score = frequency_rating(zipf)
+    usage_score = usage_rating(tier)
+    recognition = frequency_score if zipf > 0 else 2
+    penalty = (0.5 if len(word) >= 9 else 0) + (0.5 if len(word) >= 11 else 0)
+    raw = (
+        0.7 * frequency_score
+        + 0.2 * usage_score
+        + 0.1 * recognition
+        - penalty
+    )
+    return max(1, min(5, math.floor(raw + 0.5 + 1e-9)))
+
+
+def source_category(clue_type: str) -> str:
+    if clue_type == "fill-blank":
+        return "context"
+    if clue_type == "synonym":
+        return "association"
+    return "description"
+
+
+def answer_fits(entry: dict, difficulty: str) -> bool:
+    minimum, maximum = ANSWER_RANGES[difficulty]
+    if not minimum <= entry["familiarity"] <= maximum:
+        return False
+    return difficulty != "easy" or entry["frequency"] >= 3
+
+
+def has_clue(entry: dict, difficulty: str) -> bool:
+    minimum, maximum = CLUE_RANGES[difficulty]
+    return any(
+        minimum <= clue["difficulty"] <= maximum
+        for clue in entry["clues"]
+    )
+
+
+def build(frequency_path: Path, bank_path: Path) -> dict:
+    frequency = load_frequency(frequency_path)
+    bank = load_bank(bank_path)
+    chosen: list[dict] = []
+    rejected: defaultdict[str, int] = defaultdict(int)
+
+    for row in bank:
+        word = row.get("word", "").lower()
+        if not re.fullmatch(r"[a-z]{3,12}", word):
+            rejected["form"] += 1
             continue
-        chosen.append({"answer": entry["answer"], "clues": entry["clues"]})
-        per_length[length] += 1
-        if len(chosen) == TARGET_ANSWERS:
-            break
-    chosen.sort(key=lambda entry: entry["answer"])
-    if len(chosen) < 10_000:
-        raise RuntimeError(
-            f"Only {len(chosen)} usable answers; expected at least 10,000"
+        if word in BLOCKED:
+            rejected["blocked"] += 1
+            continue
+        if row.get("pos") == "other":
+            rejected["non-word"] += 1
+            continue
+
+        clues: list[dict] = []
+        for source_clue in row.get("clues", []):
+            clue_type = source_clue.get("type", "")
+            candidate = {
+                "text": normalize_clue(source_clue.get("text", "")),
+                "difficulty": source_clue.get("difficulty"),
+                "category": source_category(clue_type),
+            }
+            if not isinstance(candidate["difficulty"], int):
+                continue
+            if not 1 <= candidate["difficulty"] <= 5:
+                continue
+            if not valid_clue(word, candidate, frequency):
+                rejected["clue"] += 1
+                continue
+            add_clue(clues, candidate)
+
+        if len(clues) < 2:
+            rejected["reviewed-clues"] += 1
+            continue
+        chosen.append(
+            {
+                "answer": word.upper(),
+                "familiarity": familiarity(word, row["freqTier"], frequency),
+                "frequency": frequency.get(word, 0),
+                "clues": clues,
+            }
         )
+
+    chosen.sort(key=lambda entry: entry["answer"])
+    counts = {
+        "answers": len(chosen),
+        "easy": sum(answer_fits(entry, "easy") for entry in chosen),
+        "medium": sum(answer_fits(entry, "medium") for entry in chosen),
+        "hard": sum(answer_fits(entry, "hard") for entry in chosen),
+        "easy-playable": sum(
+            answer_fits(entry, "easy") and has_clue(entry, "easy")
+            for entry in chosen
+        ),
+        "medium-playable": sum(
+            answer_fits(entry, "medium") and has_clue(entry, "medium")
+            for entry in chosen
+        ),
+        "hard-playable": sum(
+            answer_fits(entry, "hard") and has_clue(entry, "hard")
+            for entry in chosen
+        ),
+    }
+    if (
+        counts["answers"] < 10_000
+        or counts["easy"] < 2_000
+        or counts["medium"] < 5_000
+        or counts["hard"] < 10_000
+        or counts["easy-playable"] < 1_500
+        or counts["medium-playable"] < 4_000
+        or counts["hard-playable"] < 2_000
+    ):
+        raise RuntimeError(
+            f"Insufficient accessible corpus: {counts}; {rejected}"
+        )
+
     return {
         "version": VERSION,
         "source": {
-            "name": "Open English WordNet 2025",
-            "url": "https://en-word.net/",
-            "license": "CC-BY-4.0",
+            "name": "Open Crossword Bank",
+            "version": BANK_VERSION,
+            "url": (
+                "https://github.com/tamino-martinius/"
+                "node-open-crossword-bank"
+            ),
+            "license": "CC0-1.0",
             "frequency": "wordfreq English 25,000 (CC-BY-SA-4.0)",
         },
         "entries": chosen,
@@ -348,13 +319,13 @@ def build(archive: Path, frequency_path: Path | None = None) -> dict:
 
 
 def main() -> None:
-    if len(sys.argv) not in (2, 3):
+    if len(sys.argv) != 3:
         raise SystemExit(__doc__)
-    frequency = Path(sys.argv[2]) if len(sys.argv) == 3 else None
-    corpus = build(Path(sys.argv[1]), frequency)
+    corpus = build(Path(sys.argv[1]), Path(sys.argv[2]))
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    encoded = json.dumps(corpus, separators=(",", ":"))
-    OUTPUT.write_text(encoded, encoding="utf-8")
+    OUTPUT.write_text(
+        json.dumps(corpus, separators=(",", ":")), encoding="utf-8"
+    )
     clues = sum(len(entry["clues"]) for entry in corpus["entries"])
     print(
         f"Wrote {len(corpus['entries'])} answers and {clues} clues to {OUTPUT}"

@@ -6,6 +6,8 @@ export type CorpusClue = {
 
 export type CrosswordEntry = {
   answer: string;
+  familiarity: number;
+  frequency: number;
   clues: CorpusClue[];
 };
 

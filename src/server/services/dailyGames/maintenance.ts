@@ -8,6 +8,7 @@ import {
   gameSeed,
   isRetainedDate,
   missingDailyGames,
+  publishedDailyGameTargets,
   recoverableTargets,
   registerTargets,
   type DailyGameRedis,
@@ -19,6 +20,9 @@ export type ScheduleDailyJob = (job: {
   data: DailyGameTaskData;
   runAt: Date;
 }) => Promise<string>;
+
+export const BULK_REGENERATION_LOCK_KEY = 'games:lock:regenerate-all';
+const BULK_REGENERATION_LOCK_SECONDS = 600;
 
 type MaintenanceOptions = {
   store: DailyGameRedis;
@@ -99,4 +103,48 @@ export const scheduleDailyGame = async (options: {
     },
     runAt: new Date(now.getTime() + 1000),
   });
+};
+
+/** Queues forced replacements for every currently published variant. */
+export const schedulePublishedDailyGameRegeneration = async (options: {
+  store: DailyGameRedis;
+  schedule: ScheduleDailyJob;
+  now?: Date;
+}): Promise<{ dates: number; scheduled: number; failed: number }> => {
+  const now = options.now ?? new Date();
+  const targets = (await publishedDailyGameTargets(options.store)).filter(
+    (target) => isRetainedDate(target.date, now)
+  );
+  if (targets.length === 0) return { dates: 0, scheduled: 0, failed: 0 };
+
+  const lock = await options.store.set(BULK_REGENERATION_LOCK_KEY, 'active', {
+    nx: true,
+    expiration: new Date(now.getTime() + BULK_REGENERATION_LOCK_SECONDS * 1000),
+  });
+  if (lock !== 'OK') throw new Error('Bulk regeneration is already queued');
+
+  const batch = now.getTime();
+  const results = await Promise.allSettled(
+    targets.map(async (target, index) => {
+      await options.schedule({
+        name: 'daily-game-generation',
+        data: {
+          ...target,
+          seed: `${gameSeed(target)}:all:${batch}`,
+          force: true,
+        },
+        runAt: new Date(now.getTime() + (index + 1) * 1000),
+      });
+    })
+  );
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      console.error('Could not schedule bulk game regeneration', result.reason);
+    }
+  }
+  return {
+    dates: new Set(targets.map((target) => target.date)).size,
+    scheduled: results.filter((result) => result.status === 'fulfilled').length,
+    failed: results.filter((result) => result.status === 'rejected').length,
+  };
 };

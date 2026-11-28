@@ -51,15 +51,28 @@ export const cluesAreDiverse = (a: CorpusClue, b: CorpusClue): boolean => {
   const union = new Set([...left, ...right]);
   if (union.size === 0) return false;
   const overlap = [...left].filter((word) => right.has(word)).length;
-  return overlap / union.size < 0.72;
+  return overlap / union.size < 0.65;
+};
+
+const dictionaryArtifact =
+  /[;<>[\]{}]|\b(?:etc\.?|i\.e\.?|e\.g\.?|cf\.?|viz\.?)\b/i;
+
+const hasControlCharacter = (text: string): boolean =>
+  [...text].some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 0x20 || code === 0x7f;
+  });
+
+const leaksAnswer = (answer: string, text: string): boolean => {
+  const lower = text.toLowerCase();
+  if (answer.length >= 4) return lower.includes(answer.toLowerCase());
+  return new RegExp(`\\b${answer.toLowerCase()}\\b`, 'i').test(lower);
 };
 
 const readClue = (value: unknown): CorpusClue => {
   if (!isRecord(value)) throw new Error('Corpus clue must be an object');
   if (
     typeof value.text !== 'string' ||
-    value.text.trim() === '' ||
-    value.text.trim().length > 180 ||
     typeof value.difficulty !== 'number' ||
     !Number.isInteger(value.difficulty) ||
     value.difficulty < 1 ||
@@ -68,15 +81,26 @@ const readClue = (value: unknown): CorpusClue => {
   ) {
     throw new Error('Corpus clue has invalid text, difficulty, or category');
   }
+  const text = value.text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/_{3,}/g, '_____');
+  if (
+    text.length < 8 ||
+    text.length > 140 ||
+    hasControlCharacter(text) ||
+    dictionaryArtifact.test(text) ||
+    (text.match(/_____/g)?.length ?? 0) > 1 ||
+    !/[.!?]["']?$/.test(text) ||
+    !/^[A-Z"_']/.test(text)
+  ) {
+    throw new Error('Corpus clue has invalid player-facing text');
+  }
   const category = normalizeCategory(value.category);
   if (category === '' || category.length > 40) {
     throw new Error('Corpus clue has an invalid category');
   }
-  return {
-    text: value.text.trim(),
-    difficulty: value.difficulty,
-    category,
-  };
+  return { text, difficulty: value.difficulty, category };
 };
 
 /** Validates and normalizes one entry without mutating the caller's data. */
@@ -88,12 +112,30 @@ export const validateCorpusEntry = (value: unknown): CrosswordEntry => {
   if (!/^[A-Z]{3,12}$/.test(answer)) {
     throw new Error('Corpus answers must contain 3-12 alphabetic characters');
   }
-  if (!Array.isArray(value.clues) || value.clues.length === 0) {
-    throw new Error('Corpus entry must have at least one clue');
+  if (
+    typeof value.familiarity !== 'number' ||
+    !Number.isInteger(value.familiarity) ||
+    value.familiarity < 1 ||
+    value.familiarity > 5 ||
+    typeof value.frequency !== 'number' ||
+    !Number.isFinite(value.frequency) ||
+    value.frequency < 0 ||
+    value.frequency > 8
+  ) {
+    throw new Error('Corpus entry has invalid familiarity or frequency');
   }
-  if (value.clues.length > 8)
+  if (!Array.isArray(value.clues) || value.clues.length < 2) {
+    throw new Error('Corpus entry must have at least two clues');
+  }
+  if (value.clues.length > 5) {
     throw new Error('Corpus entry has too many clues');
+  }
   const clues = value.clues.map(readClue);
+  for (const clue of clues) {
+    if (leaksAnswer(answer, clue.text)) {
+      throw new Error(`Corpus clue reveals its answer: ${answer}`);
+    }
+  }
   for (let index = 0; index < clues.length; index += 1) {
     const clue = clues[index];
     if (!clue) continue;
@@ -106,7 +148,12 @@ export const validateCorpusEntry = (value: unknown): CrosswordEntry => {
       }
     }
   }
-  return { answer, clues };
+  return {
+    answer,
+    familiarity: value.familiarity,
+    frequency: value.frequency,
+    clues,
+  };
 };
 
 export const parseCorpusEntry = (

@@ -8,6 +8,7 @@ import {
   prepareCorpusEntries,
   seedCorpusMetadata,
 } from './store';
+import { answerFitsDifficulty, clueFitsDifficulty } from './scoring';
 import { normalizeAnswer, normalizeCategory } from './validation';
 import { queueCorpusSeed, type ScheduleCorpusJob } from './scheduling';
 
@@ -22,8 +23,20 @@ describe('bundled corpus seed', () => {
     expect(entries.length).toBeGreaterThanOrEqual(10_000);
     expect(new Set(answers).size).toBe(answers.length);
     expect(answers).toEqual(entries.map((entry) => entry.answer));
-    expect(clues.length).toBeGreaterThan(entries.length);
-    expect(entries.some((entry) => entry.clues.length > 1)).toBe(true);
+    expect(clues.length).toBeGreaterThan(entries.length * 2);
+    expect(
+      entries.every(
+        (entry) =>
+          Number.isInteger(entry.familiarity) &&
+          entry.familiarity >= 1 &&
+          entry.familiarity <= 5 &&
+          Number.isFinite(entry.frequency) &&
+          entry.frequency >= 0 &&
+          entry.frequency <= 8 &&
+          entry.clues.length >= 2 &&
+          entry.clues.length <= 5
+      )
+    ).toBe(true);
     expect(
       clues.every(
         (value) =>
@@ -31,9 +44,34 @@ describe('bundled corpus seed', () => {
           value.difficulty >= 1 &&
           value.difficulty <= 5 &&
           value.category !== '' &&
-          normalizeCategory(value.category) === value.category
+          normalizeCategory(value.category) === value.category &&
+          /^[A-Z"_']/.test(value.text) &&
+          /[.!?]["']?$/.test(value.text)
       )
     ).toBe(true);
+  });
+
+  it('meets the cumulative accessible tier targets', () => {
+    const entries = loadSeedCorpus();
+    const playable = (difficulty: 'easy' | 'medium' | 'hard') =>
+      entries.filter(
+        (entry) =>
+          answerFitsDifficulty(entry, difficulty) &&
+          entry.clues.some((clue) => clueFitsDifficulty(clue, difficulty))
+      ).length;
+
+    expect(
+      entries.filter((entry) => answerFitsDifficulty(entry, 'easy')).length
+    ).toBeGreaterThanOrEqual(2_000);
+    expect(
+      entries.filter((entry) => answerFitsDifficulty(entry, 'medium')).length
+    ).toBeGreaterThanOrEqual(5_000);
+    expect(
+      entries.filter((entry) => answerFitsDifficulty(entry, 'hard')).length
+    ).toBeGreaterThanOrEqual(10_000);
+    expect(playable('easy')).toBeGreaterThanOrEqual(1_500);
+    expect(playable('medium')).toBeGreaterThanOrEqual(4_000);
+    expect(playable('hard')).toBeGreaterThanOrEqual(2_000);
   });
 
   it('produces deterministic metadata and checksums', () => {

@@ -3,7 +3,11 @@ import type { RedisClient, TxClientLike } from '@devvit/web/server';
 import { isRecord } from '../../../shared/dailyGame';
 import seedData from './seed.json';
 import type { CrosswordCorpus, CrosswordEntry } from './types';
-import { parseCorpusEntry, validateCorpusEntry } from './validation';
+import {
+  normalizeCategory,
+  parseCorpusEntry,
+  validateCorpusEntry,
+} from './validation';
 
 export const CORPUS_VERSION_KEY = 'corpus:version';
 export const CORPUS_ANSWERS_KEY = 'corpus:answers';
@@ -178,6 +182,73 @@ const beginSeed = async (
 const categoriesOf = (entry: CrosswordEntry): Set<string> =>
   new Set(entry.clues.map((clue) => clue.category));
 
+const legacyCategories = (raw: string | null): string[] => {
+  if (raw === null) return [];
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!isRecord(value) || !Array.isArray(value.clues)) return [];
+    const categories = value.clues.flatMap((clue) => {
+      if (!isRecord(clue) || typeof clue.category !== 'string') return [];
+      const category = normalizeCategory(clue.category);
+      return category === '' ? [] : [category];
+    });
+    return [...new Set(categories)];
+  } catch {
+    return [];
+  }
+};
+
+const removeStaleEntries = async (
+  store: CorpusRedis,
+  currentAnswers: ReadonlySet<string>
+): Promise<number> => {
+  const indexed = await store.zRange(CORPUS_ANSWERS_KEY, 0, -1, { by: 'rank' });
+  const stale = indexed
+    .map((row) => row.member)
+    .filter((answer) => !currentAnswers.has(answer))
+    .slice(0, CORPUS_SEED_BATCH_SIZE);
+  if (stale.length === 0) return 0;
+
+  const existing = await store.mGet(stale.map(entryKey));
+  const lengths = new Map<number, string[]>();
+  const categories = new Map<string, string[]>();
+  for (let index = 0; index < stale.length; index += 1) {
+    const answer = stale[index];
+    if (answer === undefined) continue;
+    const lengthEntries = lengths.get(answer.length) ?? [];
+    lengthEntries.push(answer);
+    lengths.set(answer.length, lengthEntries);
+    for (const category of legacyCategories(existing[index] ?? null)) {
+      const categoryEntries = categories.get(category) ?? [];
+      categoryEntries.push(answer);
+      categories.set(category, categoryEntries);
+    }
+  }
+
+  const keys = unique([
+    CORPUS_ANSWERS_KEY,
+    ...stale.map(entryKey),
+    ...[...lengths.keys()].map(lengthKey),
+    ...[...categories.keys()].map(categoryKey),
+  ]);
+  const tx = await store.watch(...keys);
+  await tx.multi();
+  await tx.del(...stale.map(entryKey));
+  await tx.zRem(CORPUS_ANSWERS_KEY, stale);
+  for (const [length, answers] of lengths) {
+    await tx.zRem(lengthKey(length), answers);
+  }
+  for (const [category, answers] of categories) {
+    await tx.zRem(categoryKey(category), answers);
+  }
+  if ((await tx.exec()) === null) throw new Error('Corpus cleanup conflicted');
+
+  return (
+    indexed.filter((row) => !currentAnswers.has(row.member)).length -
+    stale.length
+  );
+};
+
 type BatchWrite = {
   changes: Record<string, string>;
   added: CrosswordEntry[];
@@ -207,7 +278,10 @@ const compareBatch = async (
     changes[entryKey(entry.answer)] = raw;
     changedEntries.push(entry);
     if (old === null) added.push(entry);
-    const oldCategories = old === null ? new Set<string>() : categoriesOf(old);
+    const oldCategories =
+      old === null
+        ? new Set(legacyCategories(existing[index] ?? null))
+        : categoriesOf(old);
     const newCategories = categoriesOf(entry);
     for (const category of oldCategories) {
       if (!newCategories.has(category)) removed.add(category);
@@ -341,11 +415,18 @@ export const seedCorpusBatch = async (options: {
         seededAt: null,
       });
     }
+    const currentAnswers = new Set(
+      options.entries.map((entry) => entry.answer)
+    );
+    const remainingStale = await removeStaleEntries(
+      options.store,
+      currentAnswers
+    );
     const end = Math.min(
       options.entries.length,
       options.cursor + CORPUS_SEED_BATCH_SIZE
     );
-    const done = end >= options.entries.length;
+    const done = end >= options.entries.length && remainingStale === 0;
     const finalManifest: CorpusManifest | undefined = done
       ? {
           status: 'ready',

@@ -4,7 +4,10 @@ import { context, redis, scheduler } from '@devvit/web/server';
 import { isUtcDate } from '../../shared/dailyGame';
 import { DEFAULT_DIFFICULTY, isDifficulty } from '../../shared/difficulty';
 import { createPost } from '../core/post';
-import { scheduleDailyGame } from '../services/dailyGames/maintenance';
+import {
+  scheduleDailyGame,
+  schedulePublishedDailyGameRegeneration,
+} from '../services/dailyGames/maintenance';
 import { gameSeed, loadDailyGame } from '../services/dailyGames/storage';
 
 export const forms = new Hono();
@@ -69,6 +72,44 @@ forms.post('/daily-game-regenerate-submit', async (c) => {
     console.error(`Error queueing daily game: ${error}`);
     return c.json<UiResponse>(
       { showToast: 'Could not queue generation. Check the date and retry.' },
+      400
+    );
+  }
+});
+
+type RegenerateAllDailyGamesForm = {
+  confirm?: unknown;
+};
+
+forms.post('/daily-games-regenerate-all-submit', async (c) => {
+  try {
+    const body = await c.req
+      .json<RegenerateAllDailyGamesForm>()
+      .catch(() => null);
+    if (firstValue(body?.confirm) !== true) {
+      return c.json<UiResponse>(
+        { showToast: 'Confirm that all published games should be replaced.' },
+        400
+      );
+    }
+    const result = await schedulePublishedDailyGameRegeneration({
+      store: redis,
+      schedule: (job) => scheduler.runJob(job),
+    });
+    return c.json<UiResponse>({
+      showToast:
+        result.scheduled === 0
+          ? 'No retained published games were found.'
+          : `Queued ${result.scheduled} replacements across ` +
+            `${result.dates} dates.` +
+            (result.failed > 0
+              ? ` ${result.failed} jobs failed to queue.`
+              : ''),
+    });
+  } catch (error) {
+    console.error(`Error queueing bulk daily game regeneration: ${error}`);
+    return c.json<UiResponse>(
+      { showToast: 'Could not queue bulk regeneration. Try again shortly.' },
       400
     );
   }

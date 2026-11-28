@@ -31,6 +31,7 @@ import {
   isRetainedDate,
   markGenerating,
   publishDailyGame,
+  publishedDailyGameTargets,
   releaseGenerationLock,
   type DailyGameRedis,
 } from './storage';
@@ -348,6 +349,20 @@ describe('daily game dates', () => {
       dailyGameKey(TARGET.date, TARGET.difficulty)
     );
     expect(parseDailyGame(raw)).toEqual(game);
+  });
+
+  it('lists published targets in date and difficulty order', async () => {
+    const redis = createMemoryRedis(NOW);
+    redis.zAdd(UPCOMING_KEY, { member: '2026-11-28:medium', score: NOW });
+    redis.zAdd(UPCOMING_KEY, { member: '2026-11-27:hard', score: NOW - 1 });
+    redis.zAdd(UPCOMING_KEY, { member: '2026-11-28:easy', score: NOW });
+    redis.zAdd(UPCOMING_KEY, { member: 'malformed', score: NOW });
+
+    expect(await publishedDailyGameTargets(redis.store)).toEqual([
+      { date: '2026-11-27', difficulty: 'hard' },
+      { date: '2026-11-28', difficulty: 'easy' },
+      { date: '2026-11-28', difficulty: 'medium' },
+    ]);
   });
 
   it('uses four inclusive UTC horizon dates', () => {

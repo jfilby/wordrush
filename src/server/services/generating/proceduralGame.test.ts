@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { answerFitsDifficulty, clueFitsDifficulty } from '../corpus/scoring';
 import { loadSeedCorpus } from '../corpus/store';
 import type {
   CorpusClue,
@@ -149,6 +150,8 @@ const expectValidGame = (
   ).toEqual(game.crossword);
 
   const answers = new Set<string>();
+  const clueTexts = new Set<string>();
+  const categoryCounts = new Map<string, number>();
   const cellDirections = new Map<string, Direction[]>();
   const cellLetters = new Map<string, string[]>();
   for (const entry of game.crossword.entries) {
@@ -159,11 +162,19 @@ const expectValidGame = (
     const corpusEntry = corpus.entries.get(answer);
     expect(corpusEntry).toBeDefined();
     if (corpusEntry === undefined) continue;
+    expect(answerFitsDifficulty(corpusEntry, difficulty)).toBe(true);
     const corpusClue = corpusEntry.clues.find(
       (clue) => clue.text === entry.clue
     );
     expect(corpusClue).toBeDefined();
     if (corpusClue !== undefined) {
+      expect(clueFitsDifficulty(corpusClue, difficulty)).toBe(true);
+      expect(clueTexts.has(corpusClue.text)).toBe(false);
+      clueTexts.add(corpusClue.text);
+      categoryCounts.set(
+        corpusClue.category,
+        (categoryCounts.get(corpusClue.category) ?? 0) + 1
+      );
       const nearest = Math.min(
         ...corpusEntry.clues.map((clue) =>
           Math.abs(clue.difficulty - TARGET_LEVEL[difficulty])
@@ -186,6 +197,14 @@ const expectValidGame = (
     }
   }
   expect(answers.size).toBe(game.crossword.entries.length);
+  expect(clueTexts.size).toBe(game.crossword.entries.length);
+  const categoryLimit = Math.max(
+    2,
+    Math.ceil(game.crossword.entries.length * 0.35)
+  );
+  expect(
+    [...categoryCounts.values()].every((count) => count <= categoryLimit)
+  ).toBe(true);
 
   for (const cell of game.crossword.cells) {
     if (cell.block) continue;
@@ -238,6 +257,15 @@ const expectValidGame = (
   }
 };
 
+const transformRealCorpus = (
+  transform: (entry: CrosswordEntry) => CrosswordEntry
+): CrosswordCorpus => ({
+  ...realCorpus,
+  entries: new Map(
+    [...realCorpus.entries].map(([answer, entry]) => [answer, transform(entry)])
+  ),
+});
+
 const impossibleCorpus = (): CrosswordCorpus => {
   const entries: CrosswordEntry[] = [];
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -248,7 +276,12 @@ const impossibleCorpus = (): CrosswordCorpus => {
       cursor += 1;
       if (letter === undefined) throw new Error('Fixture letter missing');
       const answer = letter.repeat(length);
-      entries.push({ answer, clues: [clueFor(answer)] });
+      entries.push({
+        answer,
+        familiarity: 4,
+        frequency: 4.5,
+        clues: [clueFor(answer)],
+      });
     }
   }
   return corpusFromEntries(entries);
@@ -340,7 +373,12 @@ describe('procedural generateGame', () => {
 
   it('rejects malformed answers, clues, and clue ratings', () => {
     const badAnswer = corpusFromEntries([
-      { answer: 'BAD-WORD', clues: [clueFor('BAD-WORD')] },
+      {
+        answer: 'BAD-WORD',
+        familiarity: 4,
+        frequency: 4.5,
+        clues: [clueFor('BAD-WORD')],
+      },
     ]);
     expect(() => generateGame(DATE, `${DATE}:easy:v1`, badAnswer)).toThrow(
       'Invalid corpus answer'
@@ -348,6 +386,8 @@ describe('procedural generateGame', () => {
     const badClue = corpusFromEntries([
       {
         answer: 'ABCDEF',
+        familiarity: 4,
+        frequency: 4.5,
         clues: [{ text: '   ', difficulty: 1, category: 'fixture' }],
       },
     ]);
@@ -357,11 +397,43 @@ describe('procedural generateGame', () => {
     const badRating = corpusFromEntries([
       {
         answer: 'ABCDEF',
+        familiarity: 4,
+        frequency: 4.5,
         clues: [{ ...clueFor('ABCDEF'), difficulty: 6 }],
       },
     ]);
     expect(() => generateGame(DATE, `${DATE}:easy:v1`, badRating)).toThrow(
       'Invalid corpus entry'
+    );
+  });
+
+  it('never falls back to obscure answers for Easy', () => {
+    const corpus = transformRealCorpus((entry) => ({
+      ...entry,
+      familiarity: 1,
+    }));
+    expect(() => generateGame(DATE, `${DATE}:easy:v1`, corpus)).toThrow(
+      'within bounded attempts'
+    );
+  });
+
+  it('never falls back to high-familiarity answers for Hard', () => {
+    const corpus = transformRealCorpus((entry) => ({
+      ...entry,
+      familiarity: 5,
+    }));
+    expect(() => generateGame(DATE, `${DATE}:hard:v1`, corpus)).toThrow(
+      'within bounded attempts'
+    );
+  });
+
+  it('selects clues independently without crossing tier bounds', () => {
+    const corpus = transformRealCorpus((entry) => ({
+      ...entry,
+      clues: entry.clues.map((clue) => ({ ...clue, difficulty: 5 })),
+    }));
+    expect(() => generateGame(DATE, `${DATE}:easy:v1`, corpus)).toThrow(
+      'within bounded attempts'
     );
   });
 
@@ -372,6 +444,8 @@ describe('procedural generateGame', () => {
         index === 0
           ? {
               answer: entry.answer,
+              familiarity: entry.familiarity,
+              frequency: entry.frequency,
               clues: [
                 ...entry.clues,
                 { ...clueFor(entry.answer), text: 'Alternate same rating' },
