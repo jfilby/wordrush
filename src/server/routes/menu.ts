@@ -1,12 +1,15 @@
 import { Hono } from 'hono';
 import type { UiResponse } from '@devvit/web/shared';
-import { context } from '@devvit/web/server';
+import { context, redis, scheduler } from '@devvit/web/server';
 import {
   DEFAULT_DIFFICULTY,
   DIFFICULTIES,
   DIFFICULTY_LABELS,
 } from '../../shared/difficulty';
+import { utcDate } from '../../shared/dailyGame';
 import { compactPost } from '../core/post';
+import { queueCorpusSeed } from '../services/corpus/scheduling';
+import { loadCorpusManifest } from '../services/corpus/store';
 
 export const menu = new Hono();
 
@@ -38,6 +41,71 @@ menu.post('/post-create', async (c) =>
           },
         ],
         acceptLabel: 'Create post',
+        cancelLabel: 'Cancel',
+      },
+    },
+  })
+);
+
+menu.post('/corpus-seed', async (c) => {
+  try {
+    const queued = await queueCorpusSeed({
+      store: redis,
+      schedule: (job) => scheduler.runJob(job),
+    });
+    const manifest = await loadCorpusManifest(redis);
+    return c.json<UiResponse>({
+      showToast: queued
+        ? 'Corpus seeding queued. Daily generation resumes when it finishes.'
+        : `Corpus v${manifest?.version ?? 0} is already up to date.`,
+    });
+  } catch (error) {
+    console.error(`Error queueing corpus seed: ${error}`);
+    return c.json<UiResponse>(
+      { showToast: 'Could not queue corpus seeding.' },
+      400
+    );
+  }
+});
+
+menu.post('/daily-game-regenerate', async (c) =>
+  c.json<UiResponse>({
+    showForm: {
+      name: 'dailyGameRegenerate',
+      form: {
+        title: 'Regenerate a daily game',
+        description:
+          'Queue one difficulty. Replacing a published game invalidates its ' +
+          'current progress and leaderboard after the replacement is ready.',
+        fields: [
+          {
+            type: 'string',
+            name: 'date',
+            label: 'UTC game date',
+            helpText: 'Use YYYY-MM-DD, from 13 days ago through 3 days ahead.',
+            defaultValue: utcDate(),
+            required: true,
+          },
+          {
+            type: 'select',
+            name: 'difficulty',
+            label: 'Difficulty',
+            options: DIFFICULTIES.map((tier) => ({
+              label: DIFFICULTY_LABELS[tier],
+              value: tier,
+            })),
+            defaultValue: [DEFAULT_DIFFICULTY],
+            required: true,
+          },
+          {
+            type: 'boolean',
+            name: 'force',
+            label: 'Replace an existing game',
+            helpText: 'Leave off to only retry a missing or invalid game.',
+            defaultValue: false,
+          },
+        ],
+        acceptLabel: 'Queue generation',
         cancelLabel: 'Cancel',
       },
     },

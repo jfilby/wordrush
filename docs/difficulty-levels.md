@@ -9,7 +9,8 @@ Each post offers all three difficulty levels:
 - **Hard** — 9x9 grid.
 
 Players switch levels with the Easy/Medium/Hard buttons in the game header.
-Everyone playing the same difficulty in a post gets the same puzzle.
+Everyone playing the same UTC date and difficulty gets the same puzzle,
+regardless of which WordRush post they use.
 
 ## Design
 
@@ -17,19 +18,19 @@ Everyone playing the same difficulty in a post gets the same puzzle.
 `DIFFICULTIES` list, `GRID_SIZES`, `DEFAULT_DIFFICULTY`, and the
 `isDifficulty` validator. Defaults are implemented in code.
 
-Each `PuzzleSpec` carries a `difficulty`; the value is copied to `PuzzleView`
-so the client can label the puzzle and active button. The grid dimension stays
-derived from `rows.length`; `GRID_SIZES` is only used for validation and tests.
+Each generated `PuzzleSpec` carries a `difficulty`; the value is copied to
+`PuzzleView` so the client can label the puzzle and active button. Generation
+and storage validation require `rows.length` to match `GRID_SIZES`.
 `buildCrossword` rejects grids smaller than 6x6 and grids with a fully
 blocked row or column. Every row and column must contain a playable cell.
 
 ## Deterministic selection
 
-`getPuzzle(postId, difficulty)` hashes `${postId}:${difficulty}` (FNV-1a)
-and uses the result to index into that tier's puzzle list. The same post and
-difficulty always resolve to the same puzzle, with no dependency on the
-current date. Legacy posts that still carry a valid `puzzleId` keep using it
-when its tier matches.
+`generateGame(date, seed, corpus)` derives the tier from the seed's difficulty
+component and uses a seeded PRNG for word selection, layout, and clues. The
+scheduler generates each date/difficulty once and stores it in Redis. Normal
+requests never regenerate or replace a published game. See
+`docs/daily-game-generation.md` for the full lifecycle.
 
 ## Requests and storage
 
@@ -42,12 +43,12 @@ Subsequent save, turn, submit, and restart requests include the selected
 
 Redis keys include the tier so attempts and leaderboards never mix:
 
-- `wordrush:<postId>:<difficulty>:attempt:<userId>`
-- `wordrush:<postId>:<difficulty>:scores`
-- `wordrush:<postId>:<difficulty>:names`
+- `games:state:<date>:<difficulty>:attempt:<userId>`
+- `games:state:<date>:<difficulty>:scores`
+- `games:state:<date>:<difficulty>:names`
 
-The timer, score, completion state, and leaderboard are separate per post and
-difficulty. Switching levels preserves the player's progress in each one.
+The timer, score, completion state, and leaderboard are separate per UTC date
+and difficulty. Switching levels preserves the player's progress in each one.
 
 ## Post creation
 

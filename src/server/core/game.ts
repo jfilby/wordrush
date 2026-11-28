@@ -29,7 +29,7 @@ import {
 } from '../../shared/crossword';
 import { takeAiTurn } from './ai';
 
-const PREFIX = 'wordrush';
+const PREFIX = 'games:state';
 const LEADERBOARD_SIZE = 10;
 const AI_ID = 'wordrush-ai';
 const AI_NAME = 'WordRush AI';
@@ -89,29 +89,29 @@ export type SubmitResult =
     };
 
 const attemptKey = (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   userId: string
-): string => `${PREFIX}:${postId}:${difficulty}:attempt:${userId}`;
-const boardKey = (postId: string, difficulty: Difficulty): string =>
-  `${PREFIX}:${postId}:${difficulty}:board`;
-const scoresKey = (postId: string, difficulty: Difficulty): string =>
-  `${PREFIX}:${postId}:${difficulty}:scores`;
-const namesKey = (postId: string, difficulty: Difficulty): string =>
-  `${PREFIX}:${postId}:${difficulty}:names`;
-const playersKey = (postId: string, difficulty: Difficulty): string =>
-  `${PREFIX}:${postId}:${difficulty}:players`;
-const lockKey = (postId: string, difficulty: Difficulty): string =>
-  `${PREFIX}:${postId}:${difficulty}:lock`;
+): string => `${PREFIX}:${date}:${difficulty}:attempt:${userId}`;
+const boardKey = (date: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${date}:${difficulty}:board`;
+const scoresKey = (date: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${date}:${difficulty}:scores`;
+const namesKey = (date: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${date}:${difficulty}:names`;
+const playersKey = (date: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${date}:${difficulty}:players`;
+const lockKey = (date: string, difficulty: Difficulty): string =>
+  `${PREFIX}:${date}:${difficulty}:lock`;
 
 /** Turns mutate one shared board, so they must be serialized. */
 const LOCK_TTL_SECONDS = 10;
 
 const acquireLock = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty
 ): Promise<string | null> => {
-  const key = lockKey(postId, difficulty);
+  const key = lockKey(date, difficulty);
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   if ((await redis.hSetNX(key, 'owner', token)) !== 1) return null;
   await redis.expire(key, LOCK_TTL_SECONDS);
@@ -119,26 +119,26 @@ const acquireLock = async (
 };
 
 const releaseLock = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   token: string
 ): Promise<void> => {
-  const key = lockKey(postId, difficulty);
+  const key = lockKey(date, difficulty);
   if ((await redis.hGet(key, 'owner')) === token) await redis.del(key);
 };
 
 /** Runs a shared-board mutation while holding an expiring lock. */
 const withLock = async <T>(
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   run: () => Promise<T>
 ): Promise<T> => {
-  const token = await acquireLock(postId, difficulty);
+  const token = await acquireLock(date, difficulty);
   if (token === null) throw new Error('A turn is already in progress');
   try {
     return await run();
   } finally {
-    await releaseLock(postId, difficulty, token);
+    await releaseLock(date, difficulty, token);
   }
 };
 
@@ -359,11 +359,11 @@ const drawInventory = (
 };
 
 const saveBoard = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   board: Board
 ): Promise<void> => {
-  await redis.hSet(boardKey(postId, difficulty), {
+  await redis.hSet(boardKey(date, difficulty), {
     letters: JSON.stringify(board.letters),
     owners: JSON.stringify(board.owners),
     completers: JSON.stringify(board.completers),
@@ -372,12 +372,12 @@ const saveBoard = async (
 };
 
 const loadBoard = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   puzzle: Crossword,
   fallback: LetterGrid
 ): Promise<Board> => {
-  const stored = await redis.hGetAll(boardKey(postId, difficulty));
+  const stored = await redis.hGetAll(boardKey(date, difficulty));
   if (stored.letters !== undefined) {
     return {
       letters: parseLetters(stored.letters, puzzle),
@@ -396,7 +396,7 @@ const loadBoard = async (
     completers: {},
     inventory: initialInventory(puzzle, letters),
   };
-  await saveBoard(postId, difficulty, board);
+  await saveBoard(date, difficulty, board);
   return board;
 };
 
@@ -424,10 +424,10 @@ const overlayPending = (letters: LetterGrid, pending: PendingMap): string[] => {
 };
 
 export const getOpponent = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty
 ): Promise<OpponentView> => {
-  const stored = await redis.hGetAll(attemptKey(postId, difficulty, AI_ID));
+  const stored = await redis.hGetAll(attemptKey(date, difficulty, AI_ID));
   const placed = positiveNumber(stored.lastPlaced);
   return {
     username: AI_NAME,
@@ -445,18 +445,18 @@ export const getOpponent = async (
 };
 
 export const loadAttempt = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   userId: string,
   puzzle: Crossword
 ): Promise<Attempt> => {
-  const key = attemptKey(postId, difficulty, userId);
+  const key = attemptKey(date, difficulty, userId);
   const stored = await redis.hGetAll(key);
   const startedAt = positiveNumber(stored.startedAt);
   const turn = positiveNumber(stored.turn) ?? 1;
   const elapsedMs = positiveNumber(stored.elapsedMs);
   let board = await loadBoard(
-    postId,
+    date,
     difficulty,
     puzzle,
     parseLetters(stored.letters, puzzle)
@@ -471,7 +471,7 @@ export const loadAttempt = async (
     const draw = drawInventory(board.inventory, count);
     rack = draw.letters.map(makeTile);
     board = { ...board, inventory: draw.remaining };
-    await saveBoard(postId, difficulty, board);
+    await saveBoard(date, difficulty, board);
   }
   const result = {
     letters,
@@ -485,7 +485,7 @@ export const loadAttempt = async (
 
   if (startedAt === null) {
     const now = result.startedAt;
-    await redis.hSet(playersKey(postId, difficulty), { [userId]: '1' });
+    await redis.hSet(playersKey(date, difficulty), { [userId]: '1' });
     await redis.hSet(key, {
       startedAt: String(now),
       letters: JSON.stringify(board.letters),
@@ -510,17 +510,17 @@ export const loadAttempt = async (
 
 /** Saves unjudged placements separately from the shared board. */
 const saveStateUnlocked = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   userId: string,
   letters: LetterGrid,
   rack: readonly RackTile[],
   puzzle: Crossword
 ): Promise<void> => {
-  const key = attemptKey(postId, difficulty, userId);
+  const key = attemptKey(date, difficulty, userId);
   if ((await redis.hGet(key, 'elapsedMs')) !== undefined) return;
   const stored = await redis.hGetAll(key);
-  const board = await loadBoard(postId, difficulty, puzzle, emptyGrid(puzzle));
+  const board = await loadBoard(date, difficulty, puzzle, emptyGrid(puzzle));
   const issued = [
     ...(parseRack(stored.rack) ?? []),
     ...Object.values(parsePending(stored.pending)),
@@ -539,15 +539,15 @@ const saveStateUnlocked = async (
 };
 
 export const saveState = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   userId: string,
   letters: LetterGrid,
   rack: readonly RackTile[],
   puzzle: Crossword
 ): Promise<void> =>
-  await withLock(postId, difficulty, () =>
-    saveStateUnlocked(postId, difficulty, userId, letters, rack, puzzle)
+  await withLock(date, difficulty, () =>
+    saveStateUnlocked(date, difficulty, userId, letters, rack, puzzle)
   );
 
 /**
@@ -753,12 +753,7 @@ const judgeMove = (params: {
     board.completers,
     playerId
   );
-  const refill = refillRack(
-    rack,
-    judged.returned,
-    board.inventory,
-    drawCount
-  );
+  const refill = refillRack(rack, judged.returned, board.inventory, drawCount);
   const nextBoard: Board = {
     letters: judged.letters,
     owners,
@@ -790,16 +785,16 @@ type AiAttempt = {
 };
 
 const readAiAttempt = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty
 ): Promise<AiAttempt> => {
-  const stored = await redis.hGetAll(attemptKey(postId, difficulty, AI_ID));
+  const stored = await redis.hGetAll(attemptKey(date, difficulty, AI_ID));
   return { stored, rack: parseRack(stored.rack) };
 };
 
 /** Gives the AI its first rack from the same pool as the player. */
 const loadAiState = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   board: Board,
   ai: AiAttempt,
@@ -817,7 +812,7 @@ const loadAiState = async (
     const draw = drawInventory(board.inventory, drawCount);
     rack = draw.letters.map(makeTile);
     nextBoard = { ...board, inventory: draw.remaining };
-    await redis.hSet(attemptKey(postId, difficulty, AI_ID), {
+    await redis.hSet(attemptKey(date, difficulty, AI_ID), {
       rack: JSON.stringify(rack),
       turn: '1',
       misses: '0',
@@ -834,7 +829,7 @@ const loadAiState = async (
  * complete, so both scores stay independent.
  */
 const judgeTurn = async (params: {
-  postId: string;
+  date: string;
   difficulty: Difficulty;
   userId: string;
   puzzle: Crossword;
@@ -842,13 +837,13 @@ const judgeTurn = async (params: {
   rack: readonly RackTile[];
   swapIds?: readonly string[];
 }): Promise<TurnResult | null> => {
-  const { postId, difficulty, userId, puzzle, letters, rack } = params;
-  const key = attemptKey(postId, difficulty, userId);
+  const { date, difficulty, userId, puzzle, letters, rack } = params;
+  const key = attemptKey(date, difficulty, userId);
   if ((await redis.hGet(key, 'elapsedMs')) !== undefined) return null;
 
   const stored = await redis.hGetAll(key);
   let board = await loadBoard(
-    postId,
+    date,
     difficulty,
     puzzle,
     parseLetters(stored.letters, puzzle)
@@ -883,7 +878,7 @@ const judgeTurn = async (params: {
   board = { ...board, inventory: exchanged.inventory };
   const turn = (positiveNumber(stored.turn) ?? 1) + 1;
 
-  const aiAttempt = await readAiAttempt(postId, difficulty);
+  const aiAttempt = await readAiAttempt(date, difficulty);
   const plan = planDeal(
     board.inventory.length,
     held.length,
@@ -914,7 +909,7 @@ const judgeTurn = async (params: {
   // The AI responds on every turn, including the one that completes the
   // board, so both sides have taken their final turn before a solve.
   const ai = await loadAiState(
-    postId,
+    date,
     difficulty,
     board,
     aiAttempt,
@@ -957,7 +952,7 @@ const judgeTurn = async (params: {
   });
   board = judgedAi.board;
   const aiTurn = (positiveNumber(ai.stored.turn) ?? 1) + 1;
-  await redis.hSet(attemptKey(postId, difficulty, AI_ID), {
+  await redis.hSet(attemptKey(date, difficulty, AI_ID), {
     letters: JSON.stringify(board.letters),
     rack: JSON.stringify(judgedAi.rack),
     turn: String(aiTurn),
@@ -977,7 +972,7 @@ const judgeTurn = async (params: {
       delta: judgedAi.delta,
     },
   };
-  await saveBoard(postId, difficulty, board);
+  await saveBoard(date, difficulty, board);
 
   return {
     letters: board.letters,
@@ -996,51 +991,51 @@ const judgeTurn = async (params: {
 export const endTurn = async (
   params: Parameters<typeof judgeTurn>[0]
 ): Promise<TurnResult | null> =>
-  await withLock(params.postId, params.difficulty, () => judgeTurn(params));
+  await withLock(params.date, params.difficulty, () => judgeTurn(params));
 
 export const restartAttempt = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   userId: string
 ): Promise<void> => {
-  await withLock(postId, difficulty, async () => {
-    const key = playersKey(postId, difficulty);
+  await withLock(date, difficulty, async () => {
+    const key = playersKey(date, difficulty);
     const players = await redis.hKeys(key);
     // Every player shares the board, so all attempts must be reset with it.
     // Otherwise stale racks and scores survive against a fresh board.
     const ids = [...new Set([...players, userId])];
     await redis.del(
-      ...ids.map((id) => attemptKey(postId, difficulty, id)),
-      attemptKey(postId, difficulty, AI_ID),
-      boardKey(postId, difficulty),
+      ...ids.map((id) => attemptKey(date, difficulty, id)),
+      attemptKey(date, difficulty, AI_ID),
+      boardKey(date, difficulty),
       key
     );
   });
 };
 
 export const rankOf = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   userId: string
 ): Promise<number | null> => {
-  const rank = await redis.zRank(scoresKey(postId, difficulty), userId);
+  const rank = await redis.zRank(scoresKey(date, difficulty), userId);
   return rank === undefined ? null : rank + 1;
 };
 
 export const getLeaderboard = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   currentUserId: string
 ): Promise<LeaderboardRow[]> => {
   const rows = await redis.zRange(
-    scoresKey(postId, difficulty),
+    scoresKey(date, difficulty),
     0,
     LEADERBOARD_SIZE - 1,
     { by: 'rank' }
   );
   if (rows.length === 0) return [];
   const names = await redis.hMGet(
-    namesKey(postId, difficulty),
+    namesKey(date, difficulty),
     rows.map((row) => row.member)
   );
   return rows.map((row, index) => ({
@@ -1052,19 +1047,19 @@ export const getLeaderboard = async (
 };
 
 const recordSolve = async (params: {
-  postId: string;
+  date: string;
   difficulty: Difficulty;
   userId: string;
   username: string;
   puzzle: Crossword;
   letters: LetterGrid;
 }): Promise<SubmitResult> => {
-  const { postId, difficulty, userId, username, puzzle, letters } = params;
+  const { date, difficulty, userId, username, puzzle, letters } = params;
   if (!isSolved(puzzle, letters)) {
     return { correct: false, wrongCount: wrongCells(puzzle, letters).length };
   }
 
-  const key = attemptKey(postId, difficulty, userId);
+  const key = attemptKey(date, difficulty, userId);
   const stored = await redis.hGetAll(key);
   const recorded = positiveNumber(stored.elapsedMs);
   let elapsedMs = recorded;
@@ -1072,16 +1067,11 @@ const recordSolve = async (params: {
   if (elapsedMs === null) {
     const startedAt = positiveNumber(stored.startedAt) ?? Date.now();
     elapsedMs = Math.max(1, Date.now() - startedAt);
-    const scores = scoresKey(postId, difficulty);
+    const scores = scoresKey(date, difficulty);
     const previous = await redis.zScore(scores, userId);
     // Never publish the client's grid to the shared board: it would hand the
     // answer to later players and reassign everyone's ownership.
-    const board = await loadBoard(
-      postId,
-      difficulty,
-      puzzle,
-      emptyGrid(puzzle)
-    );
+    const board = await loadBoard(date, difficulty, puzzle, emptyGrid(puzzle));
     await redis.hSet(key, {
       letters: JSON.stringify(letters),
       score: String(
@@ -1091,7 +1081,7 @@ const recordSolve = async (params: {
       completedAt: String(Date.now()),
       pending: '{}',
     });
-    await redis.hSet(namesKey(postId, difficulty), { [userId]: username });
+    await redis.hSet(namesKey(date, difficulty), { [userId]: username });
     if (previous === undefined || elapsedMs < previous) {
       await redis.zAdd(scores, { member: userId, score: elapsedMs });
     }
@@ -1100,12 +1090,12 @@ const recordSolve = async (params: {
   return {
     correct: true,
     elapsedMs,
-    rank: await rankOf(postId, difficulty, userId),
-    leaderboard: await getLeaderboard(postId, difficulty, userId),
+    rank: await rankOf(date, difficulty, userId),
+    leaderboard: await getLeaderboard(date, difficulty, userId),
   };
 };
 
 export const submitAttempt = async (
   params: Parameters<typeof recordSolve>[0]
 ): Promise<SubmitResult> =>
-  await withLock(params.postId, params.difficulty, () => recordSolve(params));
+  await withLock(params.date, params.difficulty, () => recordSolve(params));

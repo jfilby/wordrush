@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { context, reddit } from '@devvit/web/server';
+import { context, reddit, redis } from '@devvit/web/server';
 import {
   isRack,
   type EndTurnResponse,
@@ -16,6 +16,7 @@ import {
   toPuzzleView,
   type Crossword,
 } from '../../shared/crossword';
+import { utcDate } from '../../shared/dailyGame';
 import type { Difficulty } from '../../shared/difficulty';
 import { isDifficulty } from '../../shared/difficulty';
 import {
@@ -30,7 +31,7 @@ import {
   submitAttempt,
 } from '../core/game';
 import { postDifficulty } from '../core/post';
-import { getPuzzle } from '../core/puzzles';
+import { flagRecovery, loadDailyGame } from '../services/dailyGames/storage';
 
 export const api = new Hono();
 
@@ -55,16 +56,37 @@ const requestedDifficulty = (
     ? body.difficulty
     : postDifficulty(context.postData);
 
-const puzzleFromPost = (postId: string, difficulty: Difficulty): Crossword => {
-  const data = context.postData;
-  const preferredId =
-    typeof data === 'object' &&
-    data !== null &&
-    'puzzleId' in data &&
-    typeof data.puzzleId === 'string'
-      ? data.puzzleId
-      : undefined;
-  return getPuzzle(postId, difficulty, preferredId);
+const dailyPuzzle = async (
+  date: string,
+  difficulty: Difficulty
+): Promise<Crossword | null> => {
+  try {
+    return (await loadDailyGame(redis, date, difficulty))?.crossword ?? null;
+  } catch (error) {
+    console.error(`Daily game load failed for ${date}:${difficulty}`, error);
+    return null;
+  }
+};
+
+const gameUnavailable = async (
+  c: Context,
+  date: string,
+  difficulty: Difficulty
+) => {
+  try {
+    await flagRecovery(redis, { date, difficulty }, Date.now());
+  } catch (error) {
+    console.error('Could not flag daily game recovery', error);
+  }
+  console.warn('Daily game unavailable', { date, difficulty });
+  return c.json<ErrorResponse>(
+    {
+      type: 'error',
+      message:
+        "Today's game is temporarily unavailable. Please check back soon.",
+    },
+    503
+  );
 };
 
 const viewer = async (): Promise<{ userId: string; username: string }> => {
@@ -106,18 +128,16 @@ const parseSwapIds = (value: unknown): string[] | null => {
 };
 
 const gamePayload = async (
-  postId: string,
+  date: string,
   difficulty: Difficulty,
   userId: string,
   username: string,
   puzzle: Crossword
 ): Promise<GameResponse> => {
-  const attempt = await loadAttempt(postId, difficulty, userId, puzzle);
-  const leaderboard = await getLeaderboard(postId, difficulty, userId);
+  const attempt = await loadAttempt(date, difficulty, userId, puzzle);
+  const leaderboard = await getLeaderboard(date, difficulty, userId);
   const rank =
-    attempt.elapsedMs === null
-      ? null
-      : await rankOf(postId, difficulty, userId);
+    attempt.elapsedMs === null ? null : await rankOf(date, difficulty, userId);
   return {
     type: 'game',
     difficulty: difficulty,
@@ -134,7 +154,7 @@ const gamePayload = async (
         ? null
         : { elapsedMs: attempt.elapsedMs, rank: rank },
     leaderboard: leaderboard,
-    opponent: await getOpponent(postId, difficulty),
+    opponent: await getOpponent(date, difficulty),
   };
 };
 
@@ -194,11 +214,13 @@ api.get('/game', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
   const difficulty = postDifficulty(context.postData);
+  const date = utcDate();
   try {
-    const puzzle = puzzleFromPost(postId, difficulty);
+    const puzzle = await dailyPuzzle(date, difficulty);
+    if (puzzle === null) return await gameUnavailable(c, date, difficulty);
     const { userId, username } = await viewer();
     return c.json<GameResponse>(
-      await gamePayload(postId, difficulty, userId, username, puzzle)
+      await gamePayload(date, difficulty, userId, username, puzzle)
     );
   } catch (error) {
     console.error(`Game load failed for post ${postId}:`, error);
@@ -220,11 +242,13 @@ api.post('/game/difficulty', async (c) => {
     );
   }
   const difficulty = body.difficulty;
+  const date = utcDate();
   try {
-    const puzzle = puzzleFromPost(postId, difficulty);
+    const puzzle = await dailyPuzzle(date, difficulty);
+    if (puzzle === null) return await gameUnavailable(c, date, difficulty);
     const { userId, username } = await viewer();
     return c.json<GameResponse>(
-      await gamePayload(postId, difficulty, userId, username, puzzle)
+      await gamePayload(date, difficulty, userId, username, puzzle)
     );
   } catch (error) {
     console.error(`Difficulty load failed for post ${postId}:`, error);
@@ -240,12 +264,14 @@ api.post('/game/restart', async (c) => {
   if (!postId) return missingPost(c);
   const body = await readBody<RestartBody>(c);
   const difficulty = requestedDifficulty(body);
+  const date = utcDate();
   try {
-    const puzzle = puzzleFromPost(postId, difficulty);
+    const puzzle = await dailyPuzzle(date, difficulty);
+    if (puzzle === null) return await gameUnavailable(c, date, difficulty);
     const { userId, username } = await viewer();
-    await restartAttempt(postId, difficulty, userId);
+    await restartAttempt(date, difficulty, userId);
     return c.json<GameResponse>(
-      await gamePayload(postId, difficulty, userId, username, puzzle)
+      await gamePayload(date, difficulty, userId, username, puzzle)
     );
   } catch (error) {
     return mutationFailed(c, error);
@@ -257,7 +283,9 @@ api.post('/game/letters', async (c) => {
   if (!postId) return missingPost(c);
   const body = await readBody<SaveBody>(c);
   const difficulty = requestedDifficulty(body);
-  const puzzle = puzzleFromPost(postId, difficulty);
+  const date = utcDate();
+  const puzzle = await dailyPuzzle(date, difficulty);
+  if (puzzle === null) return await gameUnavailable(c, date, difficulty);
   const parsed = parseSave(body, puzzle);
   if (parsed === null) {
     return c.json<ErrorResponse>(
@@ -268,7 +296,7 @@ api.post('/game/letters', async (c) => {
   const { userId } = await viewer();
   try {
     await saveState(
-      postId,
+      date,
       difficulty,
       userId,
       parsed.letters,
@@ -286,7 +314,9 @@ api.post('/game/turn', async (c) => {
   if (!postId) return missingPost(c);
   const body = await readBody<SaveBody>(c);
   const difficulty = requestedDifficulty(body);
-  const puzzle = puzzleFromPost(postId, difficulty);
+  const date = utcDate();
+  const puzzle = await dailyPuzzle(date, difficulty);
+  if (puzzle === null) return await gameUnavailable(c, date, difficulty);
   const parsed = parseSave(body, puzzle);
   if (parsed === null) {
     return c.json<ErrorResponse>(
@@ -297,7 +327,7 @@ api.post('/game/turn', async (c) => {
   const { userId } = await viewer();
   try {
     const result = await endTurn({
-      postId: postId,
+      date,
       difficulty: difficulty,
       userId: userId,
       puzzle: puzzle,
@@ -321,7 +351,9 @@ api.post('/game/swap', async (c) => {
   if (!postId) return missingPost(c);
   const body = await readBody<SaveBody>(c);
   const difficulty = requestedDifficulty(body);
-  const puzzle = puzzleFromPost(postId, difficulty);
+  const date = utcDate();
+  const puzzle = await dailyPuzzle(date, difficulty);
+  if (puzzle === null) return await gameUnavailable(c, date, difficulty);
   const parsed = parseSave(body, puzzle);
   const swapIds = parseSwapIds(body?.swapIds);
   if (parsed === null || swapIds === null) {
@@ -333,7 +365,7 @@ api.post('/game/swap', async (c) => {
   const { userId } = await viewer();
   try {
     const result = await endTurn({
-      postId: postId,
+      date,
       difficulty: difficulty,
       userId: userId,
       puzzle: puzzle,
@@ -358,7 +390,9 @@ api.post('/game/submit', async (c) => {
   if (!postId) return missingPost(c);
   const body = await readBody<LetterBody>(c);
   const difficulty = requestedDifficulty(body);
-  const puzzle = puzzleFromPost(postId, difficulty);
+  const date = utcDate();
+  const puzzle = await dailyPuzzle(date, difficulty);
+  if (puzzle === null) return await gameUnavailable(c, date, difficulty);
   const letters = parseLetters(body, puzzle);
   if (letters === null) {
     return c.json<ErrorResponse>(
@@ -369,7 +403,7 @@ api.post('/game/submit', async (c) => {
   const { userId, username } = await viewer();
   try {
     const result = await submitAttempt({
-      postId: postId,
+      date,
       difficulty: difficulty,
       userId: userId,
       username: username,

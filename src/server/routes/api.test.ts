@@ -6,10 +6,26 @@ import type {
   SaveLettersResponse,
   SubmitResponse,
 } from '../../shared/api';
-import { buildCrossword, type CellPos } from '../../shared/crossword';
-import { PUZZLES } from '../data/puzzles';
+import {
+  buildCrossword,
+  type CellPos,
+  type Crossword,
+} from '../../shared/crossword';
+import {
+  addUtcDate,
+  dailyGameId,
+  dailyGameKey,
+  DAILY_GAME_VERSION,
+  type DailyGame,
+} from '../../shared/dailyGame';
+import {
+  DIFFICULTIES,
+  GRID_SIZES,
+  type Difficulty,
+} from '../../shared/difficulty';
 
 const mock = vi.hoisted(() => {
+  const strings = new Map<string, string>();
   const hashes = new Map<string, Map<string, string>>();
   const zsets = new Map<string, Map<string, number>>();
 
@@ -37,6 +53,11 @@ const mock = vi.hoisted(() => {
       .sort((a, b) => a.score - b.score);
 
   const redis = {
+    get: async (key: string): Promise<string | undefined> => strings.get(key),
+    set: async (key: string, value: string): Promise<'OK'> => {
+      strings.set(key, value);
+      return 'OK';
+    },
     hGetAll: async (key: string): Promise<Record<string, string>> =>
       Object.fromEntries(hashOf(key)),
     hGet: async (key: string, field: string): Promise<string | undefined> =>
@@ -64,7 +85,11 @@ const mock = vi.hoisted(() => {
       return Object.keys(values).length;
     },
     del: async (...keys: string[]): Promise<void> => {
-      for (const key of keys) hashes.delete(key);
+      for (const key of keys) {
+        strings.delete(key);
+        hashes.delete(key);
+        zsets.delete(key);
+      }
     },
     hMGet: async (key: string, fields: string[]): Promise<(string | null)[]> =>
       fields.map((field) => hashOf(key).get(field) ?? null),
@@ -100,7 +125,7 @@ const mock = vi.hoisted(() => {
     loid: string | undefined;
   } = {
     postId: 't3_test',
-    postData: { puzzleId: 'small-talk', difficulty: 'easy' },
+    postData: { difficulty: 'easy' },
     userId: 'u1',
     username: 'alice',
     loid: undefined,
@@ -111,7 +136,7 @@ const mock = vi.hoisted(() => {
       context.username,
   };
 
-  return { redis, context, reddit, hashes, zsets };
+  return { redis, context, reddit, strings, hashes, zsets };
 });
 
 vi.mock('@devvit/web/server', () => ({
@@ -122,11 +147,104 @@ vi.mock('@devvit/web/server', () => ({
 
 import { api } from './api';
 
-const firstSpec = PUZZLES[0];
-if (!firstSpec) throw new Error('Seed puzzles are missing');
-const puzzle = buildCrossword(firstSpec);
-const AI_KEY = 'wordrush:t3_test:easy:attempt:wordrush-ai';
-const BOARD_KEY = 'wordrush:t3_test:easy:board';
+const TEST_DATE = '2026-11-14';
+const TEST_NOW = new Date('2026-11-14T12:00:00Z');
+// Keep Small Talk's entries while meeting daily density/connectivity checks.
+const puzzle = buildCrossword({
+  id: dailyGameId(TEST_DATE, 'easy'),
+  title: 'Small Talk',
+  author: 'WordRush',
+  difficulty: 'easy',
+  rows: ['CAT###', 'AREA##', 'TEA###', '##ASUN', '##EUSE', '##NNEW'],
+  clues: {
+    across: {
+      1: 'Feline',
+      4: 'Exist',
+      5: 'Brewed drink',
+      6: 'Sun',
+      10: 'Put to work',
+      11: 'Not old',
+    },
+    down: {
+      1: 'Feline',
+      2: 'Exist',
+      3: 'Brewed drink',
+      7: 'Star we orbit',
+      8: 'Put to work',
+      9: 'Not old',
+    },
+  },
+});
+
+const stateKey = (
+  date: string,
+  difficulty: Difficulty,
+  suffix: string
+): string => `games:state:${date}:${difficulty}:${suffix}`;
+const easyStateKey = (suffix: string): string =>
+  stateKey(TEST_DATE, 'easy', suffix);
+const AI_KEY = easyStateKey('attempt:wordrush-ai');
+const BOARD_KEY = easyStateKey('board');
+const LOCK_KEY = easyStateKey('lock');
+
+const openGridPuzzle = (difficulty: Exclude<Difficulty, 'easy'>): Crossword => {
+  const size = GRID_SIZES[difficulty];
+  const across: Record<number, string> = { 1: 'First row' };
+  const down: Record<number, string> = {};
+  for (let col = 0; col < size; col += 1) {
+    down[col + 1] = `Column ${col + 1}`;
+  }
+  for (let row = 1; row < size; row += 1) {
+    across[size + row] = `Row ${row + 1}`;
+  }
+  return buildCrossword({
+    id: dailyGameId(TEST_DATE, difficulty),
+    title: `${difficulty} test`,
+    author: 'WordRush',
+    difficulty,
+    rows: Array.from({ length: size }, () => 'A'.repeat(size)),
+    clues: { across, down },
+  });
+};
+
+const puzzles: Record<Difficulty, Crossword> = {
+  easy: puzzle,
+  medium: openGridPuzzle('medium'),
+  hard: openGridPuzzle('hard'),
+};
+
+const makeDailyGame = (
+  date: string,
+  difficulty: Difficulty,
+  crossword: Crossword = puzzles[difficulty]
+): DailyGame => ({
+  id: dailyGameId(date, difficulty),
+  date,
+  difficulty,
+  version: DAILY_GAME_VERSION,
+  seed: `test-${date}-${difficulty}`,
+  crossword,
+  solution: [...crossword.solution],
+  generatedAt: Date.parse(`${date}T00:00:00Z`),
+});
+
+const seedDailyGame = async (
+  date: string,
+  difficulty: Difficulty,
+  crossword?: Crossword
+): Promise<void> => {
+  const game = makeDailyGame(date, difficulty, crossword);
+  await mock.redis.set(dailyGameKey(date, difficulty), JSON.stringify(game));
+};
+
+const datedPuzzle = (date: string, difficulty: Difficulty): Crossword => {
+  const crossword = puzzles[difficulty];
+  return {
+    ...crossword,
+    id: dailyGameId(date, difficulty),
+    title: `${crossword.title} (${date})`,
+  };
+};
 
 const getGame = async (): Promise<GameResponse> => {
   const response = await api.request('/game');
@@ -170,27 +288,179 @@ const makeTiles = (letters: string[], prefix = 'p'): RackTile[] =>
 
 /** Overwrites the server-side rack so a test can issue exact letters. */
 const issueRack = (userId: string, rack: RackTile[]): RackTile[] => {
-  const key = `wordrush:t3_test:easy:attempt:${userId}`;
+  const key = easyStateKey(`attempt:${userId}`);
   const hash = mock.hashes.get(key) ?? new Map<string, string>();
   hash.set('rack', JSON.stringify(rack));
   mock.hashes.set(key, hash);
   return rack;
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(TEST_NOW);
+  mock.strings.clear();
   mock.hashes.clear();
   mock.zsets.clear();
   mock.context.postId = 't3_test';
-  mock.context.postData = { puzzleId: 'small-talk', difficulty: 'easy' };
+  mock.context.postData = { difficulty: 'easy' };
   signIn('u1', 'alice');
+  for (const difficulty of DIFFICULTIES) {
+    await seedDailyGame(TEST_DATE, difficulty);
+  }
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('game API', () => {
-  it('serves the grid size stored on the post', async () => {
+  it("reads only today's daily game from Redis", async () => {
+    const yesterday = addUtcDate(TEST_DATE, -1);
+    const tomorrow = addUtcDate(TEST_DATE, 1);
+    await seedDailyGame(yesterday, 'easy', datedPuzzle(yesterday, 'easy'));
+    await seedDailyGame(tomorrow, 'easy', datedPuzzle(tomorrow, 'easy'));
+    const get = vi.spyOn(mock.redis, 'get');
+
+    const game = await getGame();
+
+    expect(game.puzzle.id).toBe(dailyGameId(TEST_DATE, 'easy'));
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith(dailyGameKey(TEST_DATE, 'easy'));
+  });
+
+  it('does not fall back to the registry or adjacent daily games', async () => {
+    const yesterday = addUtcDate(TEST_DATE, -1);
+    const tomorrow = addUtcDate(TEST_DATE, 1);
+    for (const date of [yesterday, tomorrow]) {
+      await seedDailyGame(date, 'easy', datedPuzzle(date, 'easy'));
+    }
+    await mock.redis.zAdd(
+      'games:registry',
+      ...[yesterday, TEST_DATE, tomorrow].map((date) => ({
+        member: `${date}:easy`,
+        score: Date.parse(`${date}T00:00:00Z`),
+      }))
+    );
+    await mock.redis.del(dailyGameKey(TEST_DATE, 'easy'));
+    const get = vi.spyOn(mock.redis, 'get');
+
+    const response = await api.request('/game');
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      type: 'error',
+      message:
+        "Today's game is temporarily unavailable. Please check back soon.",
+    });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith(dailyGameKey(TEST_DATE, 'easy'));
+    expect(mock.zsets.get('games:recovery')?.get(`${TEST_DATE}:easy`)).toBe(
+      Date.now()
+    );
+  });
+
+  it('does not generate a daily game on a player GET', async () => {
+    await mock.redis.del(dailyGameKey(TEST_DATE, 'easy'));
+    const set = vi.spyOn(mock.redis, 'set');
+    const zAdd = vi.spyOn(mock.redis, 'zAdd');
+
+    const response = await api.request('/game');
+
+    expect(response.status).toBe(503);
+    expect(set).not.toHaveBeenCalled();
+    expect(zAdd).toHaveBeenCalledTimes(1);
+    expect(zAdd).toHaveBeenCalledWith('games:recovery', {
+      member: `${TEST_DATE}:easy`,
+      score: Date.now(),
+    });
+    expect(mock.strings.has(`games:generation:${TEST_DATE}:easy`)).toBe(false);
+    expect(mock.zsets.has('games:registry')).toBe(false);
+    expect(mock.zsets.has('games:upcoming')).toBe(false);
+  });
+
+  it('selects the new daily game when the UTC date changes', async () => {
+    const tomorrow = addUtcDate(TEST_DATE, 1);
+    await seedDailyGame(tomorrow, 'easy', datedPuzzle(tomorrow, 'easy'));
+    vi.setSystemTime(new Date('2026-11-14T23:59:59Z'));
+
+    const today = await getGame();
+    expect(today.puzzle.id).toBe(dailyGameId(TEST_DATE, 'easy'));
+
+    vi.setSystemTime(new Date(`${tomorrow}T00:00:00Z`));
+    const next = await getGame();
+
+    expect(next.puzzle.id).toBe(dailyGameId(tomorrow, 'easy'));
+    expect(next.startedAt).toBe(Date.now());
+    expect(mock.hashes.has(easyStateKey('attempt:u1'))).toBe(true);
+    expect(mock.hashes.has(stateKey(tomorrow, 'easy', 'attempt:u1'))).toBe(
+      true
+    );
+  });
+
+  it('keeps daily fixtures and game state separate by difficulty', async () => {
+    const easy = await getGame();
+    const medium = await postJson<GameResponse>('/game/difficulty', {
+      difficulty: 'medium',
+    });
+    const hard = await postJson<GameResponse>('/game/difficulty', {
+      difficulty: 'hard',
+    });
+
+    expect([easy.puzzle.id, medium.puzzle.id, hard.puzzle.id]).toEqual([
+      dailyGameId(TEST_DATE, 'easy'),
+      dailyGameId(TEST_DATE, 'medium'),
+      dailyGameId(TEST_DATE, 'hard'),
+    ]);
+    expect([easy.puzzle.size, medium.puzzle.size, hard.puzzle.size]).toEqual([
+      6, 7, 9,
+    ]);
+    for (const difficulty of DIFFICULTIES) {
+      expect(mock.hashes.has(stateKey(TEST_DATE, difficulty, 'board'))).toBe(
+        true
+      );
+      expect(
+        mock.hashes.has(stateKey(TEST_DATE, difficulty, 'attempt:u1'))
+      ).toBe(true);
+    }
+  });
+
+  it('returns unavailable for mutations when the daily game is missing', async () => {
+    const game = await getGame();
+    const [swapTile] = game.rack;
+    if (!swapTile) throw new Error('rack empty');
+    const placement = { letters: game.letters, rack: game.rack };
+    const mutations = [
+      { path: '/game/restart', body: {} },
+      { path: '/game/letters', body: placement },
+      { path: '/game/turn', body: placement },
+      {
+        path: '/game/swap',
+        body: { ...placement, swapIds: [swapTile.id] },
+      },
+      { path: '/game/submit', body: { letters: puzzle.solution } },
+    ];
+    await mock.redis.del(dailyGameKey(TEST_DATE, 'easy'));
+
+    for (const mutation of mutations) {
+      const response = await api.request(mutation.path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mutation.body),
+      });
+      expect(response.status, mutation.path).toBe(503);
+      expect(await response.json()).toEqual({
+        type: 'error',
+        message:
+          "Today's game is temporarily unavailable. Please check back soon.",
+      });
+    }
+    expect(mock.zsets.get('games:recovery')?.get(`${TEST_DATE}:easy`)).toBe(
+      Date.now()
+    );
+  });
+
+  it('serves the grid size stored in each daily game', async () => {
     const tiers = ['medium', 'hard'] as const;
     for (const difficulty of tiers) {
       const size = difficulty === 'medium' ? 7 : 9;
@@ -297,7 +567,7 @@ describe('game API', () => {
 
   it('rejects a forged letter on an issued tile', async () => {
     await getGame();
-    const issued = mock.hashes.get('wordrush:t3_test:easy:attempt:u1');
+    const issued = mock.hashes.get(easyStateKey('attempt:u1'));
     if (!issued) throw new Error('attempt missing');
     const rack = JSON.parse(issued.get('rack') ?? '[]') as RackTile[];
     const first = rack[0];
@@ -402,7 +672,7 @@ describe('game API', () => {
 
   it('rejects concurrent turns on the shared board', async () => {
     const game = await getGame();
-    const lockKey = 'wordrush:t3_test:easy:lock';
+    const lockKey = LOCK_KEY;
     await mock.redis.hSetNX(lockKey, 'owner', 'other');
 
     const conflict = await api.request('/game/turn', {
@@ -428,7 +698,7 @@ describe('game API', () => {
     const game = await getGame();
 
     expect(game.type).toBe('game');
-    expect(game.puzzle.id).toBe('small-talk');
+    expect(game.puzzle.id).toBe(dailyGameId(TEST_DATE, 'easy'));
     expect(game.puzzle.entries).toHaveLength(12);
     expect(JSON.stringify(game)).not.toContain(puzzle.solution.join(''));
     expect(game.letters).toHaveLength(6);
@@ -925,7 +1195,7 @@ describe('game API', () => {
     expect(ended.score).toBe(2);
 
     // A stale stored total must not win over the letters on the board.
-    const attempt = mock.hashes.get('wordrush:t3_test:easy:attempt:u1');
+    const attempt = mock.hashes.get(easyStateKey('attempt:u1'));
     if (!attempt) throw new Error('attempt missing');
     attempt.set('score', '0');
 

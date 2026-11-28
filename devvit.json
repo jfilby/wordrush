@@ -34,14 +34,47 @@
         "postFilter": "currentApp",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-compact"
+      },
+      {
+        "label": "Regenerate a daily game",
+        "description": "Retry or explicitly replace one daily difficulty",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/daily-game-regenerate"
+      },
+      {
+        "label": "Seed crossword corpus",
+        "description": "Idempotently seed or repair the answer and clue corpus",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/corpus-seed"
       }
     ]
   },
   "forms": {
-    "postCreate": "/internal/form/post-create-submit"
+    "postCreate": "/internal/form/post-create-submit",
+    "dailyGameRegenerate": "/internal/form/daily-game-regenerate-submit"
   },
   "triggers": {
-    "onAppInstall": "/internal/triggers/on-app-install"
+    "onAppInstall": "/internal/triggers/on-app-install",
+    "onAppUpgrade": "/internal/triggers/on-app-upgrade"
+  },
+  "scheduler": {
+    "tasks": {
+      "daily-maintenance": {
+        "endpoint": "/internal/scheduler/daily-maintenance",
+        "cron": "0 */6 * * *"
+      },
+      "daily-game-generation": {
+        "endpoint": "/internal/scheduler/daily-game-generation"
+      },
+      "corpus-seed": {
+        "endpoint": "/internal/scheduler/corpus-seed"
+      }
+    }
+  },
+  "permissions": {
+    "redis": true
   },
   "scripts": {
     "dev": "vite build --watch",

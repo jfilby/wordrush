@@ -10,9 +10,10 @@ the post's leaderboard.
 ## Features
 
 - Inline splash entry point with an expanded, playable game view.
-- One post per game, with a name and a fixed difficulty: easy (5x5),
-  medium (7x7), or hard (9x9). A post always resolves to the same puzzle for
-  everyone.
+- Daily easy (6x6), medium (7x7), and hard (9x9) crosswords, shared by all
+  players and generated deterministically from a curated answer/clue corpus.
+- A rolling four-date UTC horizon is generated in advance. Historical games
+  remain available for 14 calendar dates.
 - Every post gets a name, such as `The Drowsy Cartographer`. Moderators can
   choose one at creation or leave the field blank for a generated name.
 - Crosswords with clue lists and drag-and-drop letter tiles. Each turn gives
@@ -54,35 +55,42 @@ them in place.
 - `src/shared/` — pure crossword engine (`crossword.ts`), difficulty types
   (`difficulty.ts`), and API types. Builds the grid, numbers entries,
   validates stored grids, and checks solutions. Unit tested.
-- `src/server/` — Hono routes, Redis-backed game state, and the puzzle
-  registry. Seed puzzles live in `src/server/data/puzzles.ts`.
+- `src/server/` — Hono routes, Redis-backed game state, the versioned corpus,
+  and the pure procedural crossword generator.
 - `src/client/` — splash and game React entry points, the Dragology-powered
   board and rack, clue lists, leaderboard, and the `useGame` state hook.
 
 ### Data
 
-Puzzles are derived from `postId` and the post's difficulty, so no puzzle data
-is stored on the post. Legacy posts with a `puzzleId` still use it when its
-tier matches the post difficulty.
+Puzzles are generated ahead of time and stored by UTC date and difficulty.
+Player requests only read today's stored game; they never generate or borrow
+another date's puzzle.
 
 - Post data: `{ name, difficulty }` for new posts; older posts default to easy.
 - `wordrush:names` — hash of claimed game names, so posts never collide.
-- Redis keys, namespaced per post and difficulty:
-  - `wordrush:<postId>:<difficulty>:board` — shared hash with `letters`,
+- `games:{date}:{difficulty}` — complete validated game, including its solution.
+- `games:upcoming` — sorted set of ready date/difficulty variants.
+- `games:generation:{date}:{difficulty}` and `games:lock:{date}:{difficulty}` —
+  retry status and atomic generation locks.
+- `corpus:*` — versioned answers, clues, and length/category indexes. Devvit
+  sorted sets emulate plain sets.
+- Redis game-state keys, namespaced per date and difficulty:
+  - `games:state:{date}:{difficulty}:board` — shared hash with `letters`,
     `owners`, `completers`, and the `inventory` both players draw from.
-  - `wordrush:<postId>:<difficulty>:attempt:<userId>` — hash with `rack`,
+  - `games:state:{date}:{difficulty}:attempt:{userId}` — hash with `rack`,
     `pending`, `turn`, `misses`, `score`, `startedAt`, `elapsedMs`,
     `completedAt`. The AI uses a reserved `wordrush-ai` id.
-  - `wordrush:<postId>:<difficulty>:scores` — sorted set of `userId` by time.
-  - `wordrush:<postId>:<difficulty>:names` — hash of `userId` to username.
+  - `games:state:{date}:{difficulty}:scores` — sorted set of `userId` by time.
+  - `games:state:{date}:{difficulty}:names` — hash of `userId` to username.
 
-### Adding puzzles
+### Daily generation and corpus
 
-Append a `PuzzleSpec` to `src/server/data/puzzles.ts` with a `difficulty`.
-Rows use `A`–`Z` for letters and `#` for blocks; clue keys must match the
-numbers the engine derives (reading order, across before down for a shared
-cell). Row count must match `GRID_SIZES[difficulty]` (5, 7, or 9). Mistyped
-puzzles fail at server startup, and `puzzles.test.ts` validates the set.
-See `docs/difficulty-levels.md` for the selection flow, `docs/scoring.md` for
-points, and `docs/opponent-turns.md` and `docs/ai-player-heuristics.md` for the
-shared board and AI rules.
+The bundled corpus has 20,000 answers and 53,333 distinct-sense clues. The
+procedural generator uses a seeded PRNG, intersecting placements, backtracking,
+and strict validation. No external AI API or secret is required.
+
+See `docs/daily-game-generation.md` for the four-day horizon, atomic publication
+state machine, retention, and recovery behavior. See
+`docs/crossword-corpus.md` for corpus attribution, rebuilding, and updates.
+Gameplay rules remain in `docs/opponent-turns.md` and
+`docs/ai-player-heuristics.md`.

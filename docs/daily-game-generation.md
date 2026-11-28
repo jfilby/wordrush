@@ -1,0 +1,188 @@
+# Daily game generation
+
+## Scope and UTC boundaries
+
+WordRush has three games per UTC date: easy (6x6), medium (7x7), and hard
+(9x9). All WordRush posts display the current UTC date. A post's difficulty is
+only the initially selected variant; players can still switch difficulty.
+
+The rolling horizon is **four inclusive dates**, not three:
+
+```text
+[today, today + 1, today + 2, today + 3]
+```
+
+For example, at `2026-11-28T18:30:00Z`, the horizon is November 28 through
+December 1. At `2026-11-29T00:00:00Z`, it is November 29 through December 2.
+Maintenance therefore maintains 12 games: four dates times three difficulties.
+The horizon moves only at UTC midnight, regardless of server or player timezone.
+
+Historical retention is independent of that horizon. The 14 retained calendar
+dates are today and the previous 13 dates. On November 28, November 15 through
+November 28 remain available; November 14 and older are removed. Dates older
+than today minus 13 are never substituted for a missing current game.
+
+## Corpus
+
+The bundled seed contains 20,000 unique alphabetic answers and 53,333 clues
+from distinct Open English WordNet 2025 senses, ranked with wordfreq. See
+`docs/crossword-corpus.md` for attribution, licensing, and the rebuild command.
+
+Clues have a difficulty from 1 through 5 and a category. wordfreq ranking sets
+the target number of distinct associations:
+
+- Common answers: six clues.
+- Regular answers: four clues.
+- Uncommon answers: three clues.
+- Specialist answers: two clues.
+
+The builder uses all distinct senses, examples, and lexical relations available
+for an answer, so an answer may have fewer clues when its source has fewer
+suitably different associations.
+
+The seed builder rejects exact duplicate clues and clues with high token
+overlap, so associations come from different senses rather than rewordings.
+Runtime updates apply the same normalization and diversity checks.
+
+Because Devvit Redis has no plain set type, `corpus:answers`, length indexes,
+and category indexes are sorted sets with score zero.
+
+| Key                          | Value                                                                 |
+| ---------------------------- | --------------------------------------------------------------------- |
+| `corpus:version`             | JSON manifest: `seeding`/`ready`, version, count, checksum, timestamp |
+| `corpus:answers`             | Sorted set of normalized answers                                      |
+| `corpus:entry:{answer}`      | Entry JSON with answer and clue array                                 |
+| `corpus:length:{length}`     | Sorted set of answers with that length                                |
+| `corpus:category:{category}` | Sorted set of answers having a clue in that category                  |
+| `corpus:lock`                | Atomic `SET NX` seed/update token with a 10-minute expiry             |
+
+Seeding processes 500 entries per bounded scheduler job and daisy-chains the
+next batch. Existing identical JSON is not rewritten. The manifest remains
+`seeding` until the last transaction commits `ready`, so generation cannot read
+a partially seeded corpus. Re-running a completed seed with the same version
+and checksum is a no-op. `upsertCorpusEntries` supports additions and changes;
+it requires an explicitly higher corpus version and repairs category indexes
+in the same transaction.
+
+## Deterministic generation
+
+`generateGame(date, seed, corpus)` is synchronous and pure. The loaded corpus
+snapshot is an explicit dependency, so the generator has no Devvit, Redis,
+network, clock, environment, or AI-provider dependency. The scheduler loads the
+corpus before calling it.
+
+A seeded PRNG controls difficulty, layout orientation, candidate order, and
+clue choice. The constructor selects a compact standard block layout for the
+tier, seeds it with a central word, and fills its across/down slots using length
+and letter indexes, minimum-remaining-values ordering, and bounded
+backtracking/restarts. It excludes duplicate answers and validates every
+intersection. `generatedAt` is UTC midnight for the game date, not the wall-clock
+generation time. Identical date, seed, and corpus version therefore produce
+identical complete games.
+
+Before publication, validation rebuilds the crossword and verifies:
+
+- The exact tier dimensions, structural rules, connectivity, and open-cell
+  ratio. Every open cell belongs to at least one entry; single-direction cells
+  are allowed, but isolated unchecked cells are not.
+- Every answer exists in the loaded corpus.
+- Every answer matches its across/down grid placement.
+- All intersection letters agree.
+- No answer appears twice in one game.
+- Each clue belongs to its entry's answer and has an appropriate difficulty.
+- Stored `crossword.solution` and top-level `solution` agree.
+
+Invalid output throws and is never written to a game key or availability index.
+New candidates must use the current algorithm version. Stored games from earlier
+positive versions remain readable throughout their retention period.
+
+## Daily Redis keys
+
+Three variants cannot fit unambiguously in one `games:{date}` JSON value, so
+the date-only key is extended with a difficulty suffix:
+
+| Key                                    | Value                                                               |
+| -------------------------------------- | ------------------------------------------------------------------- |
+| `games:{date}:{difficulty}`            | Complete validated `DailyGame` JSON, including solution             |
+| `games:upcoming`                       | Ready-only sorted set; member `date:difficulty`, score UTC midnight |
+| `games:lock:{date}:{difficulty}`       | Unique worker token, atomic `SET NX`, 120-second expiry             |
+| `games:generation:{date}:{difficulty}` | JSON generation status and attempt metadata                         |
+| `games:registry`                       | All known date/difficulty members, including failed generations     |
+| `games:recovery`                       | Missing/invalid games flagged by maintenance or player reads        |
+| `games:state:{date}:{difficulty}:...`  | Board, attempts, AI, players, scores, and names                     |
+
+`games:registry` exists because Devvit Redis cannot scan keys. It lets retention
+remove failed-generation metadata that never entered the ready-only
+`games:upcoming` index.
+
+## Publication and status transitions
+
+```text
+missing --acquire lock--> generating --validate + atomic commit--> ready
+                              |                    |
+                              +--failure----------> failed
+                                  retry -> generating
+
+ready --explicit moderator force--> generating
+  old game remains readable until the replacement atomically becomes ready
+```
+
+- **missing**: no game key and no usable status. It is eligible for generation.
+- **generating**: lock acquisition and the status write are conditional on the
+  worker still owning its unique token. Attempt count and start time are stored.
+- **ready**: one Redis transaction writes the complete game, adds the upcoming
+  and registry members, writes ready status, clears recovery, resets old game
+  state, and releases the lock. A failed `WATCH`/`EXEC` commits none of these.
+- **failed**: no new game or upcoming member is published. Error, finish time,
+  and attempt count remain available for monitoring. The next maintenance run
+  retries it automatically.
+- **stale generating**: after the 120-second lock expires, another worker may
+  acquire the lock and increment the attempt count. A late worker cannot commit
+  because it no longer owns the token.
+- **forced replacement**: normal maintenance never changes a ready game. Force
+  uses a new seed and keeps the old validated game readable while the candidate
+  is generated. The atomic swap deletes progress and leaderboard state for that
+  variant. If generation fails, the old game remains available and status records
+  the failed replacement.
+
+The existence check runs again after lock acquisition. The publish transaction
+also watches the game key, so concurrent workers cannot overwrite a winner.
+Only a validated candidate can reach the transaction.
+
+## Scheduling and bounds
+
+`daily-maintenance` runs on the Devvit Scheduler cron `0 */6 * * *`. It performs
+only bounded work: register the 12 horizon members, read the 12 game keys,
+queue at most one missing/invalid variant per member, and process up to 50
+retention records. Slow generation happens in separate one-off
+`daily-game-generation` jobs with a 25-second timeout and per-date locks.
+
+Install and upgrade queue corpus seeding. The final seed batch queues
+maintenance, which fills the horizon. Moderators can also run **Seed crossword
+corpus** and **Regenerate a daily game** from the subreddit menu. Regeneration
+requires a UTC date and difficulty; replacing an existing game requires the
+explicit force toggle.
+
+## Player retrieval and recovery
+
+`GET /api/game` computes today's UTC date on the server, reads the selected
+variant directly from Redis, and strips the solution from the client payload.
+It never invokes generation and never falls back to another date or the bundled
+seed.
+
+If the game is absent or corrupt, the request flags `games:recovery`, logs the
+missing date/difficulty, and returns HTTP 503 with a temporary unavailable
+message. The normal six-hour maintenance job picks up the flag. Other player
+mutations behave the same way when their daily game is unavailable.
+
+## Moderator operations
+
+- **Seed crossword corpus**: idempotently queues all seed batches and resumes
+  daily maintenance after the final batch.
+- **Regenerate a daily game**: queues one variant for any date from today minus
+  13 through today plus 3. Without force, an existing valid game is left alone.
+  With force, the form warns that progress and scores will be invalidated when
+  the replacement is published.
+
+Both menu entries are declared `forUserType: "moderator"` in `devvit.json` and
+use internal endpoints.

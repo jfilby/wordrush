@@ -1,8 +1,11 @@
 import { Hono } from 'hono';
 import type { UiResponse } from '@devvit/web/shared';
-import { context } from '@devvit/web/server';
+import { context, redis, scheduler } from '@devvit/web/server';
+import { isUtcDate } from '../../shared/dailyGame';
 import { DEFAULT_DIFFICULTY, isDifficulty } from '../../shared/difficulty';
 import { createPost } from '../core/post';
+import { scheduleDailyGame } from '../services/dailyGames/maintenance';
+import { gameSeed, loadDailyGame } from '../services/dailyGames/storage';
 
 export const forms = new Hono();
 
@@ -16,8 +19,59 @@ const firstValue = (value: unknown): unknown =>
   Array.isArray(value) ? value[0] : value;
 
 const navigateTo = (postId: string): UiResponse => ({
-  navigateTo: `https://reddit.com/r/${context.subredditName}/comments/` +
-    `${postId}`,
+  navigateTo:
+    `https://reddit.com/r/${context.subredditName}/comments/` + `${postId}`,
+});
+
+type RegenerateDailyGameForm = {
+  date?: unknown;
+  difficulty?: unknown;
+  force?: unknown;
+};
+
+forms.post('/daily-game-regenerate-submit', async (c) => {
+  try {
+    const body = await c.req.json<RegenerateDailyGameForm>().catch(() => null);
+    const date = firstValue(body?.date);
+    const difficulty = firstValue(body?.difficulty);
+    if (!isUtcDate(date) || !isDifficulty(difficulty)) {
+      return c.json<UiResponse>(
+        { showToast: 'Enter a UTC date and choose a difficulty.' },
+        400
+      );
+    }
+    const target = { date, difficulty };
+    const force = body?.force === true;
+    const existing = await loadDailyGame(redis, date, difficulty);
+    if (existing !== null && !force) {
+      return c.json<UiResponse>({
+        showToast:
+          'That game is already available; enable replacement to retry.',
+      });
+    }
+    await scheduleDailyGame({
+      store: redis,
+      schedule: (job) => scheduler.runJob(job),
+      target,
+      force,
+      seed: force ? `${gameSeed(target)}:${Date.now()}` : undefined,
+    });
+    return c.json<UiResponse>({
+      showToast: {
+        text: force
+          ? 'Replacement queued. The old game stays live until the new one ' +
+            'is ready.'
+          : 'Generation queued. Check the date again shortly.',
+        appearance: 'success',
+      },
+    });
+  } catch (error) {
+    console.error(`Error queueing daily game: ${error}`);
+    return c.json<UiResponse>(
+      { showToast: 'Could not queue generation. Check the date and retry.' },
+      400
+    );
+  }
 });
 
 forms.post('/post-create-submit', async (c) => {
