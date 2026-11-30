@@ -10,7 +10,8 @@
         "height": "short"
       },
       "game": {
-        "entry": "game.html"
+        "entry": "game.html",
+        "styles": { "height": "tall" }
       }
     }
   },
