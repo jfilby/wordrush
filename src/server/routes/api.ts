@@ -6,6 +6,7 @@ import {
   type ErrorResponse,
   type GameResponse,
   type MatchmakingResponse,
+  moveRequiredMessage,
   type RackTile,
   type SaveLettersResponse,
   type SubmitResponse,
@@ -225,6 +226,7 @@ const missingPost = (c: Context) =>
 
 const invalidMoves = new Set([
   'Too many letters placed in one turn',
+  moveRequiredMessage,
   'Rack contains duplicate tiles',
   'Rack contains a tile that was not issued',
   'Rack tile letter does not match the issued tile',

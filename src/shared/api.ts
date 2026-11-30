@@ -75,6 +75,10 @@ export const emptyJudgement: Judgement = {
   words: [],
 };
 
+/** Server rejection for a turn with no placement and no swap. */
+export const moveRequiredMessage =
+  'Place a letter or swap a tile to end your turn';
+
 /** A draggable letter in the player's rack. */
 export type RackTile = {
   readonly id: string;

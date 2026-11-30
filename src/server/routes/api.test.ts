@@ -432,6 +432,41 @@ const issueRack = (userId: string, rack: RackTile[]): RackTile[] => {
   return rack;
 };
 
+/** Ends a turn with one correct placement so it satisfies the move rule. */
+const moveWith = (
+  letters: string[],
+  rack: RackTile[] = [],
+  board: string[] = letters
+): { letters: string[]; rack: RackTile[] } => {
+  const cell = puzzle.cells.find(
+    (cell) =>
+      !cell.block &&
+      board[cell.row]?.[cell.col] === '.' &&
+      letters[cell.row]?.[cell.col] === '.'
+  );
+  if (!cell) throw new Error('no empty square for a move');
+  const [tile] = makeTiles([answerAt(cell)], 'move');
+  if (!tile) throw new Error('tile missing');
+  issueRack('u1', [...rack, tile]);
+  return { letters: setChar(letters, cell, tile.letter), rack: [...rack] };
+};
+
+/** Ends a turn using a tile the player already holds. */
+const moveWithRack = (
+  letters: string[],
+  rack: RackTile[]
+): { letters: string[]; rack: RackTile[] } => {
+  const cell = puzzle.cells.find(
+    (cell) => !cell.block && letters[cell.row]?.[cell.col] === '.'
+  );
+  const [tile] = rack;
+  if (!cell || !tile) throw new Error('no move available');
+  return {
+    letters: setChar(letters, cell, tile.letter),
+    rack: rack.slice(1),
+  };
+};
+
 beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(TEST_NOW);
@@ -675,6 +710,37 @@ describe('game API', () => {
     );
   });
 
+  it('rejects a turn with no placement and no swap', async () => {
+    const game = await getGame();
+    const response = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ letters: game.letters, rack: game.rack }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      type: 'error',
+      message: 'Place a letter or swap a tile to end your turn',
+    });
+    expect((await getGame()).turn).toBe(1);
+  });
+
+  it('allows a swap-only turn with no placement', async () => {
+    const game = await getGame();
+    const [tile] = makeTiles(['X'], 'swap-only');
+    if (!tile) throw new Error('tile missing');
+    issueRack('u1', [tile]);
+
+    const ended = await postJson<EndTurnResponse>('/game/swap', {
+      letters: game.letters,
+      rack: [tile],
+      swapIds: [tile.id],
+    });
+
+    expect(ended.turn).toBe(2);
+    expect(ended.rack.map((item) => item.letter)).not.toContain('X');
+  });
+
   it('rejects a letter the player was never issued', async () => {
     const game = await getGame();
     const white = puzzle.cells.find((cell) => !cell.block);
@@ -821,10 +887,10 @@ describe('game API', () => {
     expect(conflict.status).toBe(409);
 
     await mock.redis.del(lockKey);
-    const turn = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: game.rack,
-    });
+    const turn = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(game.letters)
+    );
     expect(turn.type).toBe('turn');
     expect(mock.strings.has(lockKey)).toBe(false);
   });
@@ -1043,16 +1109,17 @@ describe('game API', () => {
     expect(scored.rack).toHaveLength(5);
     expect(new Set(scored.rack.map((tile) => tile.id)).size).toBe(5);
 
-    // Re-ending a turn without new letters earns nothing.
-    const again = await postJson<EndTurnResponse>('/game/turn', {
-      letters: scored.letters,
-      rack: scored.rack,
+    // A turn with no new move is rejected.
+    const again = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ letters: scored.letters, rack: scored.rack }),
     });
-    expect(again).toMatchObject({ turn: 4, score: 1, delta: 0, returned: 0 });
+    expect(again.status).toBe(400);
 
     const reloaded = await getGame();
     expect(reloaded.score).toBe(1);
-    expect(reloaded.letters).toEqual(again.letters);
+    expect(reloaded.letters).toEqual(scored.letters);
 
     const restarted = await postJson<GameResponse>('/game/restart', {});
     expect(restarted.score).toBe(0);
@@ -1106,11 +1173,12 @@ describe('game API', () => {
     expect(complete).toMatchObject({ score: 6, delta: 4, returned: 0 });
     expect(complete.letters[last.row]?.[last.col]).toBe(answerAt(last));
 
-    const again = await postJson<EndTurnResponse>('/game/turn', {
-      letters: complete.letters,
-      rack: complete.rack,
+    const again = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ letters: complete.letters, rack: complete.rack }),
     });
-    expect(again).toMatchObject({ score: 6, delta: 0 });
+    expect(again.status).toBe(400);
     expect((await getGame()).score).toBe(6);
   });
 
@@ -1128,22 +1196,22 @@ describe('game API', () => {
 
     const wrongLetter = answerAt(white) === 'Z' ? 'Y' : 'Z';
     const overwritten = setChar(placed, white, wrongLetter);
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: overwritten,
-      rack: first.rack,
-    });
+    const ended = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(overwritten, [], first.letters)
+    );
 
     expect(ended.letters[white.row]?.[white.col]).toBe(answerAt(white));
-    expect(ended).toMatchObject({ score: 1, returned: 0 });
+    expect(ended).toMatchObject({ score: 2, returned: 0 });
   });
 
   it('lets the AI move on the shared board after a turn', async () => {
     const game = await getGame();
 
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: game.rack,
-    });
+    const ended = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(game.letters)
+    );
 
     expect(ended.opponent).toMatchObject({
       username: 'WordRush AI',
@@ -1168,10 +1236,10 @@ describe('game API', () => {
     issueRack('u1', []);
     issueRack('wordrush-ai', []);
 
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: [],
-    });
+    const ended = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(game.letters)
+    );
 
     const move = ended.opponent.lastMove;
     if (!move) throw new Error('AI did not move');
@@ -1200,10 +1268,7 @@ describe('game API', () => {
 
   it('restarts the shared board and AI with the player', async () => {
     const game = await getGame();
-    await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: game.rack,
-    });
+    await postJson<EndTurnResponse>('/game/turn', moveWith(game.letters));
     expect((await getGame()).opponent.lastMove).not.toBeNull();
 
     const restarted = await postJson<GameResponse>('/game/restart', {});
@@ -1301,12 +1366,12 @@ describe('game API', () => {
     const partial = game.rack.slice(0, 3);
     issueRack('u1', partial);
 
-    const judged = await postJson<EndTurnResponse>('/game/turn', {
-      letters: saved,
-      rack: partial,
-    });
+    const judged = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(saved, partial)
+    );
 
-    expect(judged).toMatchObject({ delta: -1, returned: 1, score: -1 });
+    expect(judged).toMatchObject({ delta: 0, returned: 1, score: 0 });
     expect(judged.rack.map((tile) => tile.letter)).toContain('Z');
   });
 
@@ -1350,10 +1415,10 @@ describe('game API', () => {
     board.set('inventory', JSON.stringify(['T']));
     issueRack('u1', []);
 
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: almost,
-      rack: [],
-    });
+    const ended = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(almost)
+    );
 
     expect(ended.rack.map((tile) => tile.letter)).toEqual(['T']);
     expect(JSON.parse(board.get('inventory') ?? '[]')).toEqual([]);
@@ -1365,10 +1430,10 @@ describe('game API', () => {
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
 
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: game.rack,
-    });
+    const ended = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWithRack(game.letters, game.rack)
+    );
     const aiHash = mock.hashes.get(AI_KEY);
     if (!aiHash) throw new Error('AI attempt missing');
 
@@ -1391,10 +1456,10 @@ describe('game API', () => {
     board.set('inventory', JSON.stringify(['A', 'Z']));
     issueRack('u1', []);
 
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: almost,
-      rack: [],
-    });
+    const ended = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(almost)
+    );
 
     expect(ended.rack.map((tile) => tile.letter)).toEqual(['A']);
     const aiHash = mock.hashes.get(AI_KEY);
@@ -1410,10 +1475,10 @@ describe('game API', () => {
     board.set('inventory', JSON.stringify(Array(9).fill('Z')));
     issueRack('u1', []);
 
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: [],
-    });
+    const ended = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(game.letters)
+    );
 
     expect(ended.rack).toHaveLength(4);
     const aiHash = mock.hashes.get(AI_KEY);
@@ -1430,10 +1495,10 @@ describe('game API', () => {
     issueRack('wordrush-ai', makeTiles(['V', 'V', 'V', 'V', 'V'], 'ai'));
     issueRack('u1', []);
 
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: [],
-    });
+    const ended = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(game.letters)
+    );
 
     expect(ended.rack).toHaveLength(4);
     const aiHash = mock.hashes.get(AI_KEY);
@@ -1451,10 +1516,10 @@ describe('game API', () => {
       issueRack('u1', []);
       issueRack('wordrush-ai', []);
 
-      const ended = await postJson<EndTurnResponse>('/game/turn', {
-        letters: game.letters,
-        rack: [],
-      });
+      const ended = await postJson<EndTurnResponse>(
+        '/game/turn',
+        moveWith(game.letters)
+      );
 
       expect(ended.rack).toHaveLength(size / 2);
       const aiHash = mock.hashes.get(AI_KEY);
@@ -1471,10 +1536,10 @@ describe('game API', () => {
     board.set('inventory', JSON.stringify(Array(10).fill('Z')));
     issueRack('u1', []);
 
-    const ended = await postJson<EndTurnResponse>('/game/turn', {
-      letters: game.letters,
-      rack: [],
-    });
+    const ended = await postJson<EndTurnResponse>(
+      '/game/turn',
+      moveWith(game.letters)
+    );
 
     expect(ended.rack).toHaveLength(5);
     const aiHash = mock.hashes.get(AI_KEY);

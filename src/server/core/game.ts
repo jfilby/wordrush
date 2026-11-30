@@ -8,6 +8,7 @@ import {
   type JudgedWrongLetter,
   type LeaderboardRow,
   type MatchView,
+  moveRequiredMessage,
   type OpponentView,
   type RackTile,
 } from '../../shared/api';
@@ -1151,6 +1152,9 @@ const judgeTurn = async (params: {
     rack
   );
   const exchanged = exchangeRack(held, params.swapIds ?? [], board.inventory);
+  if (placed === 0 && (params.swapIds?.length ?? 0) === 0) {
+    throw new Error(moveRequiredMessage);
+  }
   board = { ...board, inventory: exchanged.inventory };
   const turn = (positiveNumber(stored.turn) ?? 1) + 1;
 

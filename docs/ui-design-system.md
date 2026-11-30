@@ -51,8 +51,8 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
   finishes. Wins are gold with a gleaming trophy, losses are blue, and ties
   use a neutral surface. The board is never covered.
 - `game.tsx` — gradient wash, animated entrance, shared buttons/alerts and a
-  responsive board-first layout. Finishing a game scrolls back to the top so
-  the result banner is in view.
+  responsive board-first layout. Finishing a game or getting the move-required
+  error scrolls back to the top so its message is in view.
 - `Clues.tsx` — tinted clue bar with direction and answer length, rounded
   arrow controls and a number badge; clue lists use clear active rows.
 - `Leaderboard.tsx` — `Card` surface, rank badges, "you" tag and dashed

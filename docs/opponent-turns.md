@@ -51,9 +51,10 @@ and cleared when a turn is judged.
 
 1. The client sends its working grid and rack to `POST /api/game/turn`, or adds
    selected rack ids and uses `POST /api/game/swap`.
-2. `endTurn` validates the rack, exchanges any selected tiles, attributes
-   changed cells to the human, reclaims wrong letters, and credits any newly
-   finished words.
+2. `endTurn` requires a move: at least one newly filled cell or at least one
+   swapped tile. An unchanged grid with no swap is rejected with 400. It then
+   validates the rack, exchanges any selected tiles, attributes changed cells
+   to the human, reclaims wrong letters, and credits any newly finished words.
 3. The AI takes its turn on the updated board, even when that move completes
    it, so both sides have taken their final turn.
 4. The final board, both summaries, and per-cell judgement detail return in
@@ -63,8 +64,9 @@ and cleared when a turn is judged.
 
 Turns, saves, submits, and restarts hold one lock per post and difficulty, so
 two requests cannot read and rewrite the same shared board or attempt. A
-contested request is answered with 409. A turn may place at most `RACK_SIZE`
-letters as well.
+contested request is answered with 409. Every turn must place at least one
+letter or swap at least one tile. A turn may place at most `RACK_SIZE` letters
+as well.
 
 Restart clears the shared board, the AI attempt, and every player's attempt
 so no stale rack or score survives against the fresh board. Leaderboard

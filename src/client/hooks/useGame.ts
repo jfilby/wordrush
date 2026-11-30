@@ -10,6 +10,7 @@ import type {
   RackTile,
   SubmitResponse,
 } from '../../shared/api';
+import { moveRequiredMessage } from '../../shared/api';
 import type {
   CellPos,
   CellView,
@@ -30,6 +31,7 @@ import {
   type JudgementStart,
   type JudgingInput,
 } from './useJudging';
+import { scrollToTop } from './useScrollToTop';
 
 export type Cursor = CellPos & { direction: Direction };
 export type GameMode = 'ai' | 'waiting' | 'human';
@@ -595,6 +597,7 @@ export const useGame = () => {
           opponentScore: state.opponent.score,
         });
       } else {
+        if (data.message === moveRequiredMessage) scrollToTop();
         setState((prev) => ({
           ...prev,
           endingTurn: false,
@@ -665,6 +668,7 @@ export const useGame = () => {
           });
           return true;
         }
+        if (data.message === moveRequiredMessage) scrollToTop();
         setState((prev) => ({
           ...prev,
           endingTurn: false,

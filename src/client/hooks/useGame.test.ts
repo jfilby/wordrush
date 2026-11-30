@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   emptyJudgement,
   type GameResponse,
+  moveRequiredMessage,
   type Judgement,
   type MatchmakingResponse,
   type RackTile,
@@ -63,6 +64,7 @@ type GameView = {
   status: 'loading' | 'ready' | 'error';
   mode: 'ai' | 'waiting' | 'human';
   match: GameResponse['match'];
+  notice: string | null;
   waitingSince: number;
   matching: boolean;
   judging: ReturnType<typeof useGame>['judging'];
@@ -118,6 +120,7 @@ describe('useGame', () => {
   let releaseTurn: (() => void) | null;
   let saveGate: Promise<void> | null;
   let releaseSave: (() => void) | null;
+  let turnError: string | null;
   let failNextSave: boolean;
   let failNextJoin: boolean;
   let failAiLoad: boolean;
@@ -140,6 +143,7 @@ describe('useGame', () => {
     releaseTurn = null;
     saveGate = null;
     releaseSave = null;
+    turnError = null;
     failNextSave = false;
     failNextJoin = false;
     failAiLoad = false;
@@ -250,6 +254,9 @@ describe('useGame', () => {
         }
         if (url.endsWith('/api/game/turn')) {
           if (turnGate) await turnGate;
+          if (turnError !== null) {
+            return json({ type: 'error', message: turnError });
+          }
           const body = JSON.parse(String(init?.body)) as {
             letters: string[];
             rack: RackTile[];
@@ -645,6 +652,22 @@ describe('useGame', () => {
     turnGate = null;
     expect(game?.endingTurn).toBe(false);
     expect(game?.canEndTurn).toBe(true);
+  });
+
+  it('scrolls up when a turn needs a placement or swap', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    turnError = moveRequiredMessage;
+    await act(async () => {
+      await game?.endTurn();
+    });
+
+    expect(game?.notice).toBe(moveRequiredMessage);
+    expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
   });
 
   it('reconnects to an active human match on load', async () => {
