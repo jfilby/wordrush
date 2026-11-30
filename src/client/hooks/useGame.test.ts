@@ -555,6 +555,41 @@ describe('useGame', () => {
     ).toHaveLength(1);
   });
 
+  it('allows a later turn after a mode switch aborts one', async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+
+    const aborted = game?.endTurn();
+    const switching = game?.findMatch();
+    releaseSave?.();
+    await act(async () => {
+      await aborted;
+      await switching;
+    });
+    const turnCalls = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([input]) =>
+          String(input).endsWith('/api/game/turn')
+        );
+    expect(turnCalls()).toHaveLength(0);
+
+    await act(async () => {
+      await game?.endTurn();
+    });
+    expect(turnCalls()).toHaveLength(1);
+  });
+
   it('blocks two end-turn clicks in the same tick', async () => {
     await act(async () => {
       root.render(createElement(Probe));

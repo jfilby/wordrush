@@ -85,6 +85,8 @@ active match.
 - Reloading reconnects a player to an active or completed match even when the
   current AI puzzle is unavailable; stale polls cannot overwrite a newer turn.
 - Lost join responses reconcile against server state, failed saves retry, and
-  returning to AI restores the previously selected difficulty.
+  returning to AI restores the previously selected difficulty. A poll cannot
+  overwrite a turn in flight, and an aborted turn releases its click lock so
+  the next click still works.
 - UI tests cover selecting human mode, waiting, cancellation, pairing, and the
   opponent-turn state.

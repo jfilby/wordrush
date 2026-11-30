@@ -566,7 +566,12 @@ export const useGame = () => {
     setState((prev) => ({ ...prev, endingTurn: true, notice: null }));
     const epoch = epochRef.current;
     await saveRef.current;
-    if (epoch !== epochRef.current) return;
+    if (epoch !== epochRef.current) {
+      // A restart or mode switch won, so let the next click through.
+      setState((prev) => ({ ...prev, endingTurn: false }));
+      turnInFlightRef.current = false;
+      return;
+    }
     const letters = state.letters;
     const rack = state.rack;
     try {
@@ -630,7 +635,11 @@ export const useGame = () => {
       setState((prev) => ({ ...prev, endingTurn: true, notice: null }));
       const epoch = epochRef.current;
       await saveRef.current;
-      if (epoch !== epochRef.current) return false;
+      if (epoch !== epochRef.current) {
+        setState((prev) => ({ ...prev, endingTurn: false }));
+        turnInFlightRef.current = false;
+        return false;
+      }
       const letters = state.letters;
       const rack = state.rack;
       try {
@@ -1139,7 +1148,14 @@ export const useGame = () => {
           });
           const gameData: GameResponse | ErrorResponse =
             await gameResponse.json();
-          if (cancelled || epoch !== epochRef.current) return;
+          if (
+            cancelled ||
+            epoch !== epochRef.current ||
+            turnInFlightRef.current ||
+            judgingRef.current !== null
+          ) {
+            return;
+          }
           if (gameData.type !== 'game') return;
           savedRef.current = `${gameData.letters.join('/')}|${rackSnapshot(
             gameData.rack

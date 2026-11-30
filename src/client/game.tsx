@@ -395,7 +395,11 @@ export const App = () => {
                       onClick={() => void game.endTurn()}
                       disabled={!game.canEndTurn || judging !== null}
                     >
-                      {game.endingTurn ? 'Ending turn…' : 'End turn'}
+                      {game.endingTurn
+                        ? 'Ending turn…'
+                        : judging !== null
+                          ? 'Judging…'
+                          : 'End turn'}
                       <span aria-hidden="true">→</span>
                     </Button>
                     <span className="group relative inline-flex">
