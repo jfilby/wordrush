@@ -56,8 +56,12 @@ const setup = () => {
     async (_date: string, _difficulty: string) => true
   );
   let count = 0;
-  const post = vi.fn(async () => ({ id: `post-${(count += 1)}` }));
-  return { redis, gameAvailable, post };
+  const approve = vi.fn(async () => undefined);
+  const post = vi.fn(async () => ({
+    id: `post-${(count += 1)}`,
+    approve: approve,
+  }));
+  return { redis, gameAvailable, post, approve };
 };
 
 const run = (
@@ -79,13 +83,14 @@ beforeEach(() => {
 
 describe('runDailyPosting', () => {
   it('creates one post per difficulty for the UTC date', async () => {
-    const { redis, gameAvailable, post } = setup();
+    const { redis, gameAvailable, post, approve } = setup();
 
     const result = await run(redis, gameAvailable, post);
 
     expect(result.created).toEqual(['post-1', 'post-2', 'post-3']);
     expect(result.skipped).toEqual([]);
     expect(result.failed).toEqual([]);
+    expect(approve).toHaveBeenCalledTimes(3);
     expect(gameAvailable.mock.calls).toEqual([
       [DATE, 'easy'],
       [DATE, 'medium'],
@@ -198,6 +203,31 @@ describe('runDailyPosting', () => {
     expect(
       (await redis.read(dailyPostKey(DATE, 'easy')))?.startsWith('pending:')
     ).toBe(true);
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the marker when approval fails after posting', async () => {
+    const { redis, gameAvailable, post, approve } = setup();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    approve.mockRejectedValueOnce(new Error('Approval unavailable'));
+
+    const first = await run(redis, gameAvailable, post);
+
+    expect(first.created).toEqual(['post-2', 'post-3']);
+    expect(first.failed).toEqual([
+      { difficulty: 'easy', message: 'Approval unavailable' },
+    ]);
+    expect(
+      (await redis.read(dailyPostKey(DATE, 'easy')))?.startsWith('pending:')
+    ).toBe(true);
+
+    const second = await run(redis, gameAvailable, post);
+
+    expect(second.skipped).toEqual([
+      { difficulty: 'easy', reason: 'already-posted' },
+      { difficulty: 'medium', reason: 'already-posted' },
+      { difficulty: 'hard', reason: 'already-posted' },
+    ]);
     expect(post).toHaveBeenCalledTimes(3);
   });
 });

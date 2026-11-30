@@ -6,6 +6,12 @@ import type { PostInput } from '../../core/post';
 
 export type DailyPostRedis = Pick<RedisClient, 'get' | 'set' | 'del'>;
 
+/** A submitted post that the app account can approve. */
+export type DailyPost = {
+  id: string;
+  approve: () => Promise<void>;
+};
+
 const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
 const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -23,7 +29,7 @@ export type DailyPostingResult = {
 export type DailyPostingOptions = {
   store: DailyPostRedis;
   gameAvailable: (date: string, difficulty: Difficulty) => Promise<boolean>;
-  post: (input: PostInput) => Promise<{ id: string }>;
+  post: (input: PostInput) => Promise<DailyPost>;
   now?: Date;
   subredditName?: string;
 };
@@ -31,7 +37,7 @@ export type DailyPostingOptions = {
 /**
  * Creates at most one post per date and difficulty. The short-lived claim is
  * released on failure, but never after a post exists, so retries cannot
- * create duplicates.
+ * create duplicates. Posts are approved before their ID marker is stored.
  */
 export const runDailyPosting = async (
   options: DailyPostingOptions
@@ -70,6 +76,7 @@ export const runDailyPosting = async (
           : { subredditName: options.subredditName }),
       });
       posted = true;
+      await post.approve();
       await options.store.set(key, post.id, {
         expiration: new Date(now.getTime() + RETENTION_MS),
       });

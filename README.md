@@ -14,8 +14,9 @@ the post's leaderboard.
   players and generated deterministically from a curated answer/clue corpus.
 - A rolling four-date UTC horizon is generated in advance. Historical games
   remain available for 14 calendar dates.
-- New installations automatically post one game per difficulty each UTC day.
-  Moderators can turn this on or off with the **Daily posts** menu item.
+- New installations automatically post one game per difficulty each UTC day;
+  those posts are auto-approved by the app account. Moderators can turn this
+  on or off with the **Daily posts** menu item.
 - Every post gets a name, such as `The Drowsy Cartographer`. Moderators can
   choose one at creation or leave the field blank for a generated name.
 - Crosswords with clue lists and drag-and-drop letter tiles. Each turn gives

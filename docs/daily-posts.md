@@ -37,7 +37,8 @@ Each run:
 2. Skips when `posts:{date}:{difficulty}` exists.
 3. Skips when `games:{date}:{difficulty}` has no valid ready game.
 4. Claims the marker with `SET NX` and a 24-hour expiry.
-5. Creates the post through the normal `createPost` path.
+5. Creates the post through the normal `createPost` path and approves it as
+   the app account.
 6. Replaces the marker with the post ID and a 14-day expiry.
 
 A claim is released when post creation fails, so a later hourly run retries.
@@ -52,11 +53,17 @@ Markers are small strings whose expiry handles their own retention.
 - The hourly job is one recurring action; Devvit allows ten per installation.
 - No AI provider is involved. A game must already be published by
   `daily-maintenance` before a post is created.
-- Moderator-created posts are unaffected and never claimed by this job.
+- Batch posts are approved by the app account with `post.approve()`. Approval
+  happens after submission but before the ID marker is stored, so an approval
+  failure keeps the claim and cannot produce a duplicate post. A failed
+  approval leaves the post visible; a moderator can still approve it manually.
+- Moderator-created posts are unaffected, unapproved by this job, and never
+  claimed by it.
 
 ## Testing
 
 `posting.test.ts` uses an in-memory Redis fake with atomic `SET NX` and
 expirations, plus injected `gameAvailable` and `post` callbacks. It covers
-the happy path, idempotency, missing games, failed post creation, and claim
-races. Route tests cover the toggle form and the scheduler early exit.
+the happy path, approval, idempotency, missing games, failed post creation,
+failed approval, and claim races. Route tests cover the toggle form and the
+scheduler early exit.
