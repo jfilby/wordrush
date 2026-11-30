@@ -44,12 +44,15 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
 - `GameHeader.tsx` — brand mark, puzzle metadata, Easy/Medium/Hard switcher,
   and restart control.
 - `RacePanel.tsx` — navy scoreboard with both players, elapsed time, turn,
-  lead status and a live turn indicator.
+  lead status and a live turn indicator for AI or human opponents.
+- `Matchmaking.tsx` — AI/human mode switch, waiting screen with live wait time,
+  and match-ended actions for finding another opponent or returning to AI.
 - `GameResult.tsx` — final result shown above the solve summary once judging
   finishes. Wins are gold with a gleaming trophy, losses are blue, and ties
   use a neutral surface. The board is never covered.
 - `game.tsx` — gradient wash, animated entrance, shared buttons/alerts and a
-  responsive board-first layout.
+  responsive board-first layout. Finishing a game scrolls back to the top so
+  the result banner is in view.
 - `Clues.tsx` — tinted clue bar with direction and answer length, rounded
   arrow controls and a number badge; clue lists use clear active rows.
 - `Leaderboard.tsx` — `Card` surface, rank badges, "you" tag and dashed
@@ -58,17 +61,23 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
   and red reclaimed-letter animation. Draggable groups and IDs stay stable;
   decorative definitions and slots are non-draggable. Board and rack tiles
   share one class definition because dragology animates `className` while a
-  tile floats between them. Reclaimed letters target their final rack slots,
-  and reduced-motion preferences suppress SVG flyers. Swap mode turns rack
-  tiles into accessible toggle buttons and pauses dragging.
+  tile floats between them. Blocked cells use a darker fill and a lighter
+  stroke in dark mode so they stand out from the board surface. Reclaimed
+  letters target their final rack slots, and reduced-motion preferences
+  suppress SVG flyers. Swap mode turns rack tiles into accessible toggle
+  buttons and pauses dragging.
 - `splash.tsx` — compact navy hero with the brand mark and primary button.
   Kept light for the inline feed view.
 
 ## Regression tests
 
 - `smoke.test.ts` renders every shared primitive and component, and guards
-  tile classes, reclaimed-letter destinations, and the on-dark eyebrow.
+  tile classes (including blocked cells in dark mode), reclaimed-letter
+  destinations, and the on-dark eyebrow.
+- `useScrollToTop.test.ts` checks that finishing a game scrolls up once, with
+  reduced-motion and already-finished games handled.
 - `DragBoard.test.ts` verifies reduced-motion behavior for SVG flyers.
+- `Matchmaking.test.ts` checks mode toggles, waiting copy, and ended states.
 - `app-smoke.test.ts` mounts the full ready screen under jsdom and checks
   win, loss, tie, placement, and post-judging visibility.
 
@@ -77,5 +86,6 @@ These caught a `dragology` constraint: SVG groups must not have a React
 
 ## Non-goals
 
-No behaviour, API or state changes. No new dependencies and no custom
-fonts loaded over the network.
+The original visual polish pass made no behaviour, API, or state changes.
+Human matchmaking behaviour is specified in `docs/human-matchmaking.md`. No new
+dependencies or custom fonts are loaded over the network.

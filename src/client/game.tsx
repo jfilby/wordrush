@@ -1,12 +1,6 @@
 import './index.css';
 
-import {
-  StrictMode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CellPos } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
@@ -17,9 +11,15 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { GameHeader } from './components/GameHeader';
 import { GameResult } from './components/GameResult';
 import { Leaderboard } from './components/Leaderboard';
+import {
+  GameModeSwitch,
+  MatchEndedPanel,
+  MatchmakingPanel,
+} from './components/Matchmaking';
 import { RacePanel } from './components/RacePanel';
 import { Alert, BrandMark, Button, Card } from './components/ui';
 import { useGame } from './hooks/useGame';
+import { useScrollToTop } from './hooks/useScrollToTop';
 import { formatTime } from './lib/format';
 import { preloadButtonSounds } from './services/buttonSounds';
 
@@ -27,6 +27,15 @@ const noCells = new Set<string>();
 
 export const App = () => {
   const game = useGame();
+  const judging = game.judging;
+  const showResult = game.completion !== null && judging === null;
+  const matchEnded =
+    game.mode === 'human' &&
+    game.match !== null &&
+    game.match.status !== 'active' &&
+    judging === null;
+  useScrollToTop(showResult || matchEnded);
+
   useEffect(() => {
     preloadButtonSounds();
   }, []);
@@ -37,6 +46,19 @@ export const App = () => {
     setSwapMode(false);
     setSwapIds(new Set());
   }, []);
+
+  const selectMode = useCallback(
+    (mode: 'ai' | 'human') => {
+      if (!game.canChangeMode || game.matching) return;
+      if (mode === game.mode || (mode === 'human' && game.mode === 'waiting')) {
+        return;
+      }
+      clearSwap();
+      if (mode === 'human') void game.findMatch();
+      else void game.cancelMatch();
+    },
+    [game, clearSwap]
+  );
 
   const toggleSwapTile = useCallback((tileId: string) => {
     setSwapIds((previous) => {
@@ -122,21 +144,50 @@ export const App = () => {
     );
   }
 
+  if (game.mode === 'waiting' && game.puzzle) {
+    return (
+      <div
+        className={
+          'flex min-h-screen items-center justify-center bg-neutral-50 ' +
+          'p-4 dark:bg-neutral-950'
+        }
+      >
+        <main className="w-full max-w-lg animate-rise">
+          <MatchmakingPanel
+            difficulty={game.puzzle.difficulty}
+            joinedAt={game.waitingSince}
+            now={game.now}
+            cancelling={game.matching}
+            onCancel={() => {
+              clearSwap();
+              void game.cancelMatch();
+            }}
+            onBackToAi={() => {
+              clearSwap();
+              void game.cancelMatch();
+            }}
+          />
+        </main>
+      </div>
+    );
+  }
+
   const puzzle = game.puzzle;
-  const judging = game.judging;
   const letters = judging?.letters ?? game.letters;
   const rack = judging?.rack ?? game.rack;
   const score = judging?.score ?? game.score;
   const opponentScore = judging?.opponentScore ?? game.opponent.score;
-  const showResult = game.completion !== null && judging === null;
   const playerWon = game.score > game.opponent.score;
   const tied = game.score === game.opponent.score;
   const resultTone = tied ? 'tie' : playerWon ? 'win' : 'lose';
-  const resultText = tied
-    ? 'It’s a tie!'
-    : playerWon
-      ? 'You win!'
-      : 'You lose';
+  const resultText = tied ? 'It’s a tie!' : playerWon ? 'You win!' : 'You lose';
+  const waitingForOpponent =
+    game.mode === 'human' &&
+    game.match?.status === 'active' &&
+    !game.match.yourTurn;
+  const boardLocked =
+    game.mode === 'human' &&
+    (game.match?.status !== 'active' || !game.match.yourTurn);
   const selectedSwapTiles = game.rack.filter((tile) => swapIds.has(tile.id));
   const swapTooLarge = selectedSwapTiles.length > game.pileCount;
   const canConfirmSwap =
@@ -184,10 +235,20 @@ export const App = () => {
           }}
         />
 
+        <div className="flex justify-end">
+          <GameModeSwitch
+            mode={game.mode}
+            disabled={!game.canChangeMode}
+            switching={game.matching}
+            onSelect={selectMode}
+          />
+        </div>
+
         {game.notice && <Alert tone="error">{game.notice}</Alert>}
 
         <RacePanel
           opponentName={game.opponent.username}
+          opponentKind={game.mode === 'human' ? 'human' : 'ai'}
           score={score}
           opponentScore={opponentScore}
           elapsedMs={game.elapsedMs}
@@ -195,12 +256,32 @@ export const App = () => {
           isJudging={judging !== null}
           isDealing={(judging?.dealing.length ?? 0) > 0}
           isEndingTurn={game.endingTurn}
-          completed={game.completion !== null}
+          waitingForOpponent={waitingForOpponent}
+          completed={
+            judging === null &&
+            (game.completion !== null || game.match?.status === 'completed')
+          }
         />
 
-        {showResult && (
-          <GameResult text={resultText} tone={resultTone} />
-        )}
+        {showResult && <GameResult text={resultText} tone={resultTone} />}
+
+        {matchEnded &&
+          game.match !== null &&
+          game.match.status !== 'active' && (
+            <MatchEndedPanel
+              status={game.match.status}
+              opponentName={game.opponent.username}
+              onFindAgain={() => {
+                clearSwap();
+                void game.findMatch();
+              }}
+              onBackToAi={() => {
+                clearSwap();
+                void game.cancelMatch();
+              }}
+              disabled={!game.canChangeMode}
+            />
+          )}
 
         {!judging && game.completion && (
           <Alert tone="success">
@@ -241,6 +322,7 @@ export const App = () => {
                 onToggleTile={toggleSwapTile}
                 disabled={
                   judging !== null ||
+                  boardLocked ||
                   game.completion !== null ||
                   game.endingTurn ||
                   game.submitting ||
@@ -255,6 +337,7 @@ export const App = () => {
             </Card>
             <div className="flex flex-col gap-2.5">
               {!game.completion &&
+                !boardLocked &&
                 (swapMode ? (
                   <div
                     className={
@@ -334,7 +417,8 @@ export const App = () => {
                           id="swap-unavailable-hint"
                           role="tooltip"
                           className={
-                            'pointer-events-none absolute bottom-full left-1/2 ' +
+                            'pointer-events-none absolute bottom-full ' +
+                            'left-1/2 ' +
                             'z-10 mb-2 w-max max-w-56 -translate-x-1/2 ' +
                             'rounded-lg bg-ink px-3 py-2 text-center text-xs ' +
                             'font-medium text-white opacity-0 shadow-lg ' +
@@ -351,6 +435,19 @@ export const App = () => {
                     </span>
                   </div>
                 ))}
+              {waitingForOpponent && !judging && (
+                <div
+                  role="status"
+                  className={
+                    'rounded-card border border-brand/20 bg-brand-tint ' +
+                    'px-4 py-3 text-sm font-semibold text-ink ' +
+                    'dark:border-brand/25 dark:bg-brand-tint-dark ' +
+                    'dark:text-neutral-50'
+                  }
+                >
+                  Waiting for {game.opponent.username} to finish their turn.
+                </div>
+              )}
               {!judging && (game.lastTurn || game.opponent.lastMove) && (
                 <div
                   role="status"
@@ -419,10 +516,27 @@ export const App = () => {
               activeKey={game.currentEntry?.key ?? null}
               onSelect={game.selectEntry}
             />
-            <Leaderboard
-              rows={game.leaderboard}
-              label={`${DIFFICULTY_LABELS[puzzle.difficulty]} solves`}
-            />
+            {game.mode === 'human' ? (
+              <Card className="p-4">
+                <h2 className="text-sm font-bold text-ink dark:text-neutral-50">
+                  Human match
+                </h2>
+                <p
+                  className={
+                    'mt-1 text-xs leading-relaxed text-neutral-500 ' +
+                    'dark:text-neutral-400'
+                  }
+                >
+                  Turns alternate on this private board. Human matches do not
+                  affect the daily leaderboard.
+                </p>
+              </Card>
+            ) : (
+              <Leaderboard
+                rows={game.leaderboard}
+                label={`${DIFFICULTY_LABELS[puzzle.difficulty]} solves`}
+              />
+            )}
           </div>
         </div>
       </main>

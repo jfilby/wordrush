@@ -2,9 +2,10 @@
 
 ## Goal
 
-Every player turn is followed by one AI turn on the **same shared board**.
-The AI races the human for correct letters and completed words, but avoids
-leaving an easy finish for the next player.
+In an AI game, every player turn is followed by one AI turn on the **same
+shared board**. The AI races the human for correct letters and completed words,
+but avoids leaving an easy finish for the next player. Human matches use a
+private board and alternate turns instead; see `docs/human-matchmaking.md`.
 
 ## Board and ownership
 

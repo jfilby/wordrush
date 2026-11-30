@@ -3,8 +3,8 @@
 ## Goal
 
 Let a player exchange any number of unplaced rack letters for new letters from
-the shared inventory. A swap ends the turn, so placed letters are judged and the
-AI responds immediately afterward.
+the shared inventory. A swap ends the turn, so placed letters are judged. The
+AI responds immediately in AI games; a human opponent receives the next turn.
 
 ## Flow
 
@@ -19,7 +19,8 @@ AI responds immediately afterward.
    inventory after the replacement letters are drawn, so a swap does not
    immediately redraw the same tiles when other letters are available.
 6. The normal turn judgement runs with the exchanged rack, followed by the AI
-   turn. The response uses the existing `EndTurnResponse` shape.
+   turn or the next human turn. The response uses the existing
+   `EndTurnResponse` shape.
 
 ## Rules
 

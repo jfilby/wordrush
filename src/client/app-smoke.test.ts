@@ -13,6 +13,10 @@ let root: Root | null = null;
 const gameState: ReturnType<typeof useGame> = {
   status: 'ready',
   error: null,
+  mode: 'ai',
+  match: null,
+  waitingSince: 0,
+  matching: false,
   puzzle,
   letters: emptyGrid(puzzle),
   rack: [{ id: 'r1', letter: 'A' }],
@@ -41,8 +45,12 @@ const gameState: ReturnType<typeof useGame> = {
   restarting: false,
   currentEntry: puzzle.entries[0] ?? null,
   elapsedMs: 5000,
+  now: 5000,
   canEndTurn: true,
   canSwap: true,
+  canChangeMode: true,
+  findMatch: noop,
+  cancelMatch: noop,
   pileCount: 5,
   swapTurn: async () => true,
   canRestart: true,
@@ -82,6 +90,14 @@ describe('App', () => {
       root = null;
     }
     document.body.innerHTML = '';
+    gameState.mode = 'ai';
+    gameState.match = null;
+    gameState.waitingSince = 0;
+    gameState.matching = false;
+    gameState.canChangeMode = true;
+    gameState.findMatch = noop;
+    gameState.cancelMatch = noop;
+    gameState.opponent.username = 'WordRush AI';
     gameState.canSwap = true;
     gameState.pileCount = 5;
     gameState.completion = null;
@@ -120,6 +136,73 @@ describe('App', () => {
     expect(document.body.textContent).toContain('Swap 1 & end turn');
   });
 
+  it('offers human mode and starts matchmaking', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const findMatch = vi.fn(async () => {});
+    gameState.findMatch = findMatch;
+    await mountApp();
+
+    const human = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'VS HUMAN'
+    );
+    await act(async () => human?.click());
+    expect(findMatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the waiting screen instead of the board', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    gameState.mode = 'waiting';
+    gameState.waitingSince = 0;
+    gameState.now = 5000;
+    await mountApp();
+
+    expect(document.body.textContent).toContain('Finding a human opponent');
+    expect(document.body.textContent).toContain('Waiting for 0:05');
+    expect(document.body.textContent).not.toContain('Crossword grid');
+  });
+
+  it('locks the board while a human opponent plays', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    gameState.mode = 'human';
+    gameState.opponent.username = 'bob';
+    gameState.match = {
+      id: 'match-1',
+      status: 'active',
+      revision: 1,
+      yourTurn: false,
+      startedAt: 0,
+    };
+    await mountApp();
+
+    expect(document.body.textContent).toContain('RIVAL');
+    expect(document.body.textContent).toContain('bob is playing');
+    expect(document.body.textContent).toContain(
+      'Waiting for bob to finish their turn.'
+    );
+    expect(document.body.textContent).not.toContain('Easy solves');
+    expect(
+      [...document.querySelectorAll('button')].some(
+        (button) => button.textContent === 'End turn→'
+      )
+    ).toBe(false);
+  });
+
+  it('offers a new search after an opponent leaves', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    gameState.mode = 'human';
+    gameState.match = {
+      id: 'match-1',
+      status: 'abandoned',
+      revision: 2,
+      yourTurn: false,
+      startedAt: 0,
+    };
+    await mountApp();
+
+    expect(document.body.textContent).toContain('Your opponent left the match');
+    expect(document.body.textContent).toContain('Find another opponent');
+  });
+
   it('submits the selected tiles from the swap-and-end button', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     const swapTurn = vi.fn(async () => true);
@@ -152,9 +235,7 @@ describe('App', () => {
     await mountApp();
 
     await act(async () => getSwapButton()?.click());
-    const rackTiles = document.querySelectorAll(
-      '[aria-label^="Swap letter"]'
-    );
+    const rackTiles = document.querySelectorAll('[aria-label^="Swap letter"]');
     for (const tile of rackTiles) {
       await act(async () => {
         tile.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -262,8 +343,6 @@ describe('App', () => {
     gameState.judging = frame;
     await mountApp();
 
-    expect(
-      document.querySelector('[aria-label="Game result"]')
-    ).toBeNull();
+    expect(document.querySelector('[aria-label="Game result"]')).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   EndTurnResponse,
   GameResponse,
+  MatchmakingResponse,
   RackTile,
   SaveLettersResponse,
   SubmitResponse,
@@ -28,6 +29,7 @@ const mock = vi.hoisted(() => {
   const strings = new Map<string, string>();
   const hashes = new Map<string, Map<string, string>>();
   const zsets = new Map<string, Map<string, number>>();
+  let execsUntilConflict = 0;
 
   const hashOf = (key: string): Map<string, string> => {
     let hash = hashes.get(key);
@@ -52,11 +54,117 @@ const mock = vi.hoisted(() => {
       .map(([member, score]) => ({ member, score }))
       .sort((a, b) => a.score - b.score);
 
+  const fingerprint = (key: string): string => {
+    const hash = hashes.get(key);
+    const zset = zsets.get(key);
+    return JSON.stringify([
+      strings.get(key),
+      hash ? [...hash.entries()] : null,
+      zset ? [...zset.entries()] : null,
+    ]);
+  };
+
   const redis = {
     get: async (key: string): Promise<string | undefined> => strings.get(key),
-    set: async (key: string, value: string): Promise<'OK'> => {
+    set: async (
+      key: string,
+      value: string,
+      options?: { nx?: boolean }
+    ): Promise<'OK' | null> => {
+      if (options?.nx && strings.has(key)) return null;
       strings.set(key, value);
       return 'OK';
+    },
+    watch: async (...keys: string[]) => {
+      const watched = new Map(keys.map((key) => [key, fingerprint(key)]));
+      let commands: (() => unknown)[] = [];
+      let active = false;
+      const queue = <T>(command: () => T, result: T): Promise<T> => {
+        if (!active) throw new Error('Transaction was not started');
+        commands.push(command);
+        return Promise.resolve(result);
+      };
+      return {
+        multi: async (): Promise<void> => {
+          commands = [];
+          active = true;
+        },
+        exec: async (): Promise<unknown[] | null> => {
+          if (!active) throw new Error('Transaction was not started');
+          const conflicted = [...watched].some(
+            ([key, value]) => fingerprint(key) !== value
+          );
+          const pending = commands;
+          commands = [];
+          active = false;
+          watched.clear();
+          if (conflicted) return null;
+          if (execsUntilConflict > 0) {
+            execsUntilConflict -= 1;
+            if (execsUntilConflict === 0) return null;
+          }
+          return pending.map((command) => command());
+        },
+        unwatch: async () => {
+          watched.clear();
+        },
+        del: (...deleted: string[]): Promise<number> =>
+          queue(() => {
+            for (const key of deleted) {
+              strings.delete(key);
+              hashes.delete(key);
+              zsets.delete(key);
+            }
+            return deleted.length;
+          }, 0),
+        hSet: (key: string, values: Record<string, string>): Promise<number> =>
+          queue(() => {
+            const hash = hashOf(key);
+            for (const [field, value] of Object.entries(values)) {
+              hash.set(field, value);
+            }
+            return Object.keys(values).length;
+          }, 0),
+        hDel: (key: string, fields: string[]): Promise<number> =>
+          queue(() => {
+            const hash = hashOf(key);
+            let removed = 0;
+            for (const field of fields) {
+              if (hash.delete(field)) removed += 1;
+            }
+            return removed;
+          }, 0),
+        zRem: (key: string, members: string[]): Promise<number> =>
+          queue(() => {
+            const set = zsetOf(key);
+            let removed = 0;
+            for (const member of members) {
+              if (set.delete(member)) removed += 1;
+            }
+            return removed;
+          }, 0),
+        zAdd: (
+          key: string,
+          ...members: { member: string; score: number }[]
+        ): Promise<number> =>
+          queue(() => {
+            const set = zsetOf(key);
+            for (const member of members) {
+              set.set(member.member, member.score);
+            }
+            return members.length;
+          }, 0),
+        expire: (key: string): Promise<number> =>
+          queue(() => {
+            strings.set(key, strings.get(key) ?? '');
+            return 1;
+          }, 0),
+        set: (key: string, value: string): Promise<string> =>
+          queue(() => {
+            strings.set(key, value);
+            return 'OK';
+          }, 'OK'),
+      };
     },
     hGetAll: async (key: string): Promise<Record<string, string>> =>
       Object.fromEntries(hashOf(key)),
@@ -93,6 +201,14 @@ const mock = vi.hoisted(() => {
     },
     hMGet: async (key: string, fields: string[]): Promise<(string | null)[]> =>
       fields.map((field) => hashOf(key).get(field) ?? null),
+    hDel: async (key: string, fields: string[]): Promise<number> => {
+      const hash = hashOf(key);
+      let removed = 0;
+      for (const field of fields) {
+        if (hash.delete(field)) removed += 1;
+      }
+      return removed;
+    },
     zAdd: async (
       key: string,
       ...members: { member: string; score: number }[]
@@ -100,6 +216,14 @@ const mock = vi.hoisted(() => {
       const set = zsetOf(key);
       for (const { member, score } of members) set.set(member, score);
       return members.length;
+    },
+    zRem: async (key: string, members: string[]): Promise<number> => {
+      const set = zsetOf(key);
+      let removed = 0;
+      for (const member of members) {
+        if (set.delete(member)) removed += 1;
+      }
+      return removed;
     },
     zScore: async (key: string, member: string): Promise<number | undefined> =>
       zsetOf(key).get(member),
@@ -136,7 +260,20 @@ const mock = vi.hoisted(() => {
       context.username,
   };
 
-  return { redis, context, reddit, strings, hashes, zsets };
+  return {
+    redis,
+    context,
+    reddit,
+    strings,
+    hashes,
+    zsets,
+    conflictNextExec: (count = 1) => {
+      execsUntilConflict = count;
+    },
+    resetTransactions: () => {
+      execsUntilConflict = 0;
+    },
+  };
 });
 
 vi.mock('@devvit/web/server', () => ({
@@ -301,6 +438,7 @@ beforeEach(async () => {
   mock.strings.clear();
   mock.hashes.clear();
   mock.zsets.clear();
+  mock.resetTransactions();
   mock.context.postId = 't3_test';
   mock.context.postData = { difficulty: 'easy' };
   signIn('u1', 'alice');
@@ -425,7 +563,7 @@ describe('game API', () => {
     }
   });
 
-  it('returns unavailable for mutations when the daily game is missing', async () => {
+  it('returns unavailable for mutations without a daily game', async () => {
     const game = await getGame();
     const [swapTile] = game.rack;
     if (!swapTile) throw new Error('rack empty');
@@ -673,7 +811,7 @@ describe('game API', () => {
   it('rejects concurrent turns on the shared board', async () => {
     const game = await getGame();
     const lockKey = LOCK_KEY;
-    await mock.redis.hSetNX(lockKey, 'owner', 'other');
+    await mock.redis.set(lockKey, 'other');
 
     const conflict = await api.request('/game/turn', {
       method: 'POST',
@@ -688,7 +826,7 @@ describe('game API', () => {
       rack: game.rack,
     });
     expect(turn.type).toBe('turn');
-    expect(mock.hashes.has(lockKey)).toBe(false);
+    expect(mock.strings.has(lockKey)).toBe(false);
   });
 
   it('starts an attempt without leaking answers', async () => {
@@ -1487,5 +1625,309 @@ describe('game API', () => {
     signIn('u2', 'bob');
     const bobView = await getGame();
     expect(bobView.completion).toEqual({ elapsedMs: 3000, rank: 1 });
+  });
+});
+
+const matchStatus = async (): Promise<MatchmakingResponse> => {
+  const response = await api.request('/match');
+  expect(response.status).toBe(200);
+  return await response.json();
+};
+
+const joinMatch = async (): Promise<MatchmakingResponse> =>
+  await postJson<MatchmakingResponse>('/match/join', { difficulty: 'easy' });
+
+const pairedGames = async (): Promise<{
+  first: GameResponse;
+  second: GameResponse;
+  matchId: string;
+}> => {
+  signIn('u1', 'alice');
+  const waiting = await joinMatch();
+  expect(waiting.type).toBe('waiting');
+  expect(
+    await mock.redis.hGet(`matches:queue:t3_test:${TEST_DATE}:easy`, 'u1')
+  ).not.toBeUndefined();
+  expect(
+    await mock.redis.zRange(
+      `matches:queue-order:t3_test:${TEST_DATE}:easy`,
+      0,
+      49
+    )
+  ).toHaveLength(1);
+  signIn('u2', 'bob');
+  const joined = await joinMatch();
+  expect(joined.type).toBe('game');
+  if (joined.type !== 'game') throw new Error('players did not pair');
+  signIn('u1', 'alice');
+  const first = await matchStatus();
+  expect(first.type).toBe('game');
+  if (first.type !== 'game') throw new Error('first player did not pair');
+  const matchId = joined.game.match?.id;
+  if (!matchId) throw new Error('match id missing');
+  return { first: first.game, second: joined.game, matchId };
+};
+
+const placeOne = (
+  game: GameResponse
+): {
+  letters: string[];
+  rack: RackTile[];
+} => {
+  const tile = game.rack[0];
+  if (!tile) throw new Error('rack empty');
+  const cell = puzzle.cells.find(
+    (item) =>
+      !item.block &&
+      game.letters[item.row]?.[item.col] === '.' &&
+      answerAt(item) === tile.letter
+  );
+  if (!cell) throw new Error('no matching cell');
+  return {
+    letters: setChar(game.letters, cell, tile.letter),
+    rack: game.rack.filter((item) => item.id !== tile.id),
+  };
+};
+
+describe('human matchmaking', () => {
+  it('keeps a repeated join on the same ticket', async () => {
+    const first = await joinMatch();
+    const second = await joinMatch();
+
+    expect(first.type).toBe('waiting');
+    expect(second).toEqual(first);
+  });
+
+  it('pairs users once and alternates turns without an AI', async () => {
+    const { first, second, matchId } = await pairedGames();
+    expect(first.match).toMatchObject({ status: 'active', yourTurn: true });
+    expect(second.match).toMatchObject({ status: 'active', yourTurn: false });
+    expect(first.opponent.username).toBe('bob');
+    expect(second.opponent.username).toBe('alice');
+    expect(first.leaderboard).toEqual([]);
+    expect(second.leaderboard).toEqual([]);
+
+    signIn('u2', 'bob');
+    const early = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        letters: second.letters,
+        rack: second.rack,
+        difficulty: 'easy',
+        matchId,
+      }),
+    });
+    expect(early.status).toBe(409);
+
+    signIn('u1', 'alice');
+    const move = placeOne(first);
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      ...move,
+      difficulty: 'easy',
+      matchId,
+    });
+    expect(ended.match).toMatchObject({
+      status: 'active',
+      revision: 2,
+      yourTurn: false,
+    });
+    expect(ended.opponentJudgement).toEqual({
+      correct: [],
+      wrong: [],
+      words: [],
+    });
+    expect(mock.hashes.has(`games:match:${matchId}:attempt:wordrush-ai`)).toBe(
+      false
+    );
+
+    signIn('u2', 'bob');
+    const refreshed = await matchStatus();
+    expect(refreshed.type).toBe('game');
+    if (refreshed.type !== 'game') return;
+    expect(refreshed.game.letters).toEqual(ended.letters);
+    expect(refreshed.game.match).toMatchObject({
+      revision: 2,
+      yourTurn: true,
+    });
+    expect(refreshed.game.opponent.score).toBe(ended.score);
+    expect(await joinMatch()).toEqual(refreshed);
+
+    signIn('u1', 'alice');
+    expect((await matchStatus()).type).toBe('game');
+    expect(mock.hashes.has(BOARD_KEY)).toBe(false);
+  });
+
+  it('creates only one match for concurrent join requests', async () => {
+    signIn('u1', 'alice');
+    expect((await joinMatch()).type).toBe('waiting');
+    signIn('u2', 'bob');
+    const request = () =>
+      api.request('/match/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ difficulty: 'easy' }),
+      });
+    const responses = await Promise.all([request(), request()]);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200, 409,
+    ]);
+
+    const retried = await joinMatch();
+    expect(retried.type).toBe('game');
+    if (retried.type !== 'game') return;
+    signIn('u1', 'alice');
+    const first = await matchStatus();
+    expect(first.type).toBe('game');
+    if (first.type !== 'game') return;
+    expect(first.game.match?.id).toBe(retried.game.match?.id);
+  });
+
+  it('keeps waiting queues separate by post and difficulty', async () => {
+    expect((await joinMatch()).type).toBe('waiting');
+    signIn('u2', 'bob');
+    const medium = await postJson<MatchmakingResponse>('/match/join', {
+      difficulty: 'medium',
+    });
+    expect(medium.type).toBe('waiting');
+
+    mock.context.postId = 't3_other';
+    const otherPost = await joinMatch();
+    expect(otherPost.type).toBe('waiting');
+
+    signIn('u1', 'alice');
+    mock.context.postId = 't3_test';
+    const first = await matchStatus();
+    expect(first.type).toBe('waiting');
+  });
+
+  it('aborts the whole human turn when its transaction conflicts', async () => {
+    const { first, matchId } = await pairedGames();
+    const move = placeOne(first);
+    mock.conflictNextExec(3);
+
+    const response = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...move,
+        difficulty: 'easy',
+        matchId,
+      }),
+    });
+    expect(response.status).toBe(409);
+
+    const unchanged = await matchStatus();
+    expect(unchanged.type).toBe('game');
+    if (unchanged.type !== 'game') return;
+    expect(unchanged.game.match).toMatchObject({ revision: 1, yourTurn: true });
+    expect(unchanged.game.letters).toEqual(first.letters);
+    expect(unchanged.game.rack).toEqual(first.rack);
+    expect(unchanged.game.score).toBe(first.score);
+  });
+
+  it('keeps a match on its original date after midnight', async () => {
+    const { first, matchId } = await pairedGames();
+    const move = placeOne(first);
+    const tomorrow = addUtcDate(TEST_DATE, 1);
+    await seedDailyGame(tomorrow, 'easy', datedPuzzle(tomorrow, 'easy'));
+    vi.setSystemTime(new Date(`${tomorrow}T00:01:00Z`));
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      ...move,
+      difficulty: 'easy',
+      matchId,
+    });
+    expect(ended.match).toMatchObject({ revision: 2, yourTurn: false });
+    expect(mock.hashes.has(BOARD_KEY)).toBe(false);
+  });
+
+  it('rejects a non-member from reading or changing a match', async () => {
+    const { second, matchId } = await pairedGames();
+    signIn('u3', 'carol');
+    expect(await matchStatus()).toEqual({ type: 'idle' });
+
+    const response = await api.request('/game/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        letters: second.letters,
+        rack: second.rack,
+        difficulty: 'easy',
+        matchId,
+      }),
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it('cancels waiting tickets and expires stale ones', async () => {
+    const waiting = await joinMatch();
+    await postJson<MatchmakingResponse>('/match/cancel', {});
+    expect(await matchStatus()).toEqual({ type: 'idle' });
+
+    expect((await joinMatch()).type).toBe('waiting');
+    vi.advanceTimersByTime(11 * 60 * 1000);
+    expect(await matchStatus()).toEqual({ type: 'idle' });
+    expect(waiting.type).toBe('waiting');
+  });
+
+  it('tells the remaining player when their opponent leaves', async () => {
+    const { matchId } = await pairedGames();
+    signIn('u1', 'alice');
+    await postJson<MatchmakingResponse>('/match/cancel', {});
+    expect(await matchStatus()).toEqual({ type: 'idle' });
+
+    signIn('u2', 'bob');
+    const remaining = await matchStatus();
+    expect(remaining.type).toBe('game');
+    if (remaining.type !== 'game') return;
+    expect(remaining.game.match).toMatchObject({
+      id: matchId,
+      status: 'abandoned',
+      yourTurn: false,
+    });
+  });
+
+  it('completes a human match without writing to the leaderboard', async () => {
+    const { first, matchId } = await pairedGames();
+    const almost = [...puzzle.solution];
+    almost[0] = 'CA.###';
+    const boardKeyForMatch = `games:match:${matchId}:board`;
+    const board = mock.hashes.get(boardKeyForMatch);
+    if (!board) throw new Error('match board missing');
+    board.set('letters', JSON.stringify(almost));
+    board.set('inventory', '[]');
+    const attempt = mock.hashes.get(`games:match:${matchId}:attempt:u1`);
+    if (!attempt) throw new Error('first attempt missing');
+    attempt.set('letters', JSON.stringify(almost));
+    attempt.set('rack', JSON.stringify(makeTiles(['T'], 'match-final')));
+    attempt.set('pending', '{}');
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: puzzle.solution,
+      rack: [],
+      difficulty: 'easy',
+      matchId,
+    });
+    expect(ended.letters).toEqual(puzzle.solution);
+    expect(ended.match).toMatchObject({ status: 'completed', yourTurn: false });
+    expect(ended.completion).toMatchObject({ rank: null });
+
+    signIn('u2', 'bob');
+    const finished = await matchStatus();
+    expect(finished.type).toBe('game');
+    if (finished.type !== 'game') return;
+    expect(finished.game.completion).not.toBeNull();
+    expect(finished.game.match).toMatchObject({ status: 'completed' });
+    expect(finished.game.leaderboard).toEqual([]);
+
+    const submitted = await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+      difficulty: 'easy',
+      matchId,
+    });
+    expect(submitted).toMatchObject({ type: 'solved', rank: null });
+    expect(mock.zsets.has(easyStateKey('scores'))).toBe(false);
+    expect(first.score).toBe(0);
   });
 });

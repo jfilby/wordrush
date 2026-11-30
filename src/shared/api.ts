@@ -13,7 +13,29 @@ export type CompletionView = {
   rank: number | null;
 };
 
-/** Public summary of the AI opponent after its latest turn. */
+export type MatchStatus = 'active' | 'completed' | 'abandoned';
+
+/** Match state safe to expose to one of its players. */
+export type MatchView = {
+  id: string;
+  status: MatchStatus;
+  /** Changes whenever both players need to refresh the shared board. */
+  revision: number;
+  yourTurn: boolean;
+  startedAt: number;
+};
+
+export type MatchmakingResponse =
+  | { type: 'idle' }
+  | {
+      type: 'waiting';
+      ticketId: string;
+      joinedAt: number;
+      difficulty: Difficulty;
+    }
+  | { type: 'game'; game: GameResponse };
+
+/** Public summary of the current opponent after their latest turn. */
 export type OpponentView = {
   username: string;
   score: number;
@@ -76,6 +98,7 @@ export const isRack = (value: unknown): value is RackTile[] =>
 
 export type GameResponse = {
   type: 'game';
+  mode?: 'ai' | 'human';
   difficulty: Difficulty;
   puzzle: PuzzleView;
   /** Rows of `A`-`Z` letters, `.` empty, `#` block. */
@@ -94,12 +117,14 @@ export type GameResponse = {
   completion: CompletionView | null;
   leaderboard: LeaderboardRow[];
   opponent: OpponentView;
+  match?: MatchView | null;
 };
 
 export type SaveLettersRequest = {
   letters: string[];
   rack: RackTile[];
   difficulty?: Difficulty;
+  matchId?: string;
 };
 
 export type RestartRequest = {
@@ -114,6 +139,7 @@ export type EndTurnRequest = {
   letters: string[];
   rack: RackTile[];
   difficulty?: Difficulty;
+  matchId?: string;
 };
 
 export type SwapRequest = {
@@ -122,6 +148,7 @@ export type SwapRequest = {
   rack: RackTile[];
   swapIds: string[];
   difficulty?: Difficulty;
+  matchId?: string;
 };
 
 export type EndTurnResponse = {
@@ -137,17 +164,20 @@ export type EndTurnResponse = {
   /** How many wrong letters went back to the rack. */
   returned: number;
   opponent: OpponentView;
-  /** Per-cell feedback for the human move, before the AI moved. */
+  /** Per-cell feedback for the player's move, before any opponent move. */
   judgement: Judgement;
   /** How many unissued letters remain in the shared pile. */
   pileCount: number;
-  /** Per-cell feedback for the AI move on the updated board. */
+  /** Empty in human matches; per-cell feedback for an AI move otherwise. */
   opponentJudgement: Judgement;
+  match?: MatchView | null;
+  completion?: CompletionView | null;
 };
 
 export type SubmitRequest = {
   letters: string[];
   difficulty?: Difficulty;
+  matchId?: string;
 };
 
 export type SubmitResponse =

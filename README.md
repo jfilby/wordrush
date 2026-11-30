@@ -21,6 +21,8 @@ the post's leaderboard.
   board and timer without removing leaderboard scores.
 - An AI opponent moves on the shared board after every player turn. Its score
   and last move are shown in the game view.
+- Human matchmaking pairs waiting players on the same post and difficulty for
+  an alternating-turn game on a private board, with live opponent updates.
 - Server-side answer checking; the browser never receives the solution.
 - Separate leaderboard per tier, stored in Devvit Redis.
 
@@ -82,6 +84,12 @@ another date's puzzle.
     `completedAt`. The AI uses a reserved `wordrush-ai` id.
   - `games:state:{date}:{difficulty}:scores` — sorted set of `userId` by time.
   - `games:state:{date}:{difficulty}:names` — hash of `userId` to username.
+- Matchmaking state:
+  - `matches:active:{postId}:{userId}` — the current ticket or match for reconnect.
+  - `matches:queue:{postId}:{date}:{difficulty}` and its ordered index — waiting
+    players, oldest first.
+  - `matches:game:{matchId}` — match metadata; `games:match:{matchId}:...` —
+    the private board and the two player attempts.
 
 ### Daily generation and corpus
 
@@ -95,4 +103,5 @@ See `docs/daily-game-generation.md` for the four-day horizon, atomic publication
 state machine, retention, and recovery behavior. See
 `docs/crossword-corpus.md` for corpus attribution, rebuilding, and updates.
 Gameplay rules remain in `docs/opponent-turns.md` and
-`docs/ai-player-heuristics.md`.
+`docs/ai-player-heuristics.md`. Human queues, private matches, and reconnect
+behavior are specified in `docs/human-matchmaking.md`.

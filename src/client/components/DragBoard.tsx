@@ -79,7 +79,7 @@ const rackTileX = (width: number, rackCount: number, index: number): number => {
 
 const blockCellClass =
   'fill-neutral-800 stroke-neutral-300 ' +
-  'dark:fill-neutral-900 dark:stroke-neutral-700';
+  'dark:fill-neutral-950 dark:stroke-neutral-500';
 // Dragology lerps className between blended frames, so this must stay
 // constant. Interactivity is gated with pointerEvents, which it skips.
 const openCellClass =

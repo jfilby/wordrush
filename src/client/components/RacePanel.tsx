@@ -2,6 +2,7 @@ import { formatTime } from '../lib/format';
 
 type Props = {
   opponentName: string;
+  opponentKind?: 'ai' | 'human';
   score: number;
   opponentScore: number;
   elapsedMs: number;
@@ -9,6 +10,7 @@ type Props = {
   isJudging: boolean;
   isDealing: boolean;
   isEndingTurn: boolean;
+  waitingForOpponent?: boolean;
   completed: boolean;
 };
 
@@ -16,6 +18,7 @@ type PlayerScoreProps = {
   name: string;
   score: number;
   opponent?: boolean;
+  opponentKind?: 'ai' | 'human';
   isJudging?: boolean;
 };
 
@@ -23,9 +26,11 @@ const PlayerScore = ({
   name,
   score,
   opponent = false,
+  opponentKind = 'ai',
   isJudging = false,
 }: PlayerScoreProps) => {
   const label = opponent ? `${name} score` : 'Your score';
+  const badge = opponent ? (opponentKind === 'human' ? 'RIVAL' : 'AI') : 'YOU';
   return (
     <div
       role="group"
@@ -45,7 +50,7 @@ const PlayerScore = ({
           }`
         }
       >
-        {opponent ? 'AI' : 'YOU'}
+        {badge}
       </span>
       <div className="min-w-0">
         <p className="truncate text-[11px] font-medium text-white/60">{name}</p>
@@ -86,6 +91,7 @@ const ClockIcon = () => (
 
 export const RacePanel = ({
   opponentName,
+  opponentKind = 'ai',
   score,
   opponentScore,
   elapsedMs,
@@ -93,6 +99,7 @@ export const RacePanel = ({
   isJudging,
   isDealing,
   isEndingTurn,
+  waitingForOpponent = false,
   completed,
 }: Props) => {
   const difference = score - opponentScore;
@@ -104,13 +111,17 @@ export const RacePanel = ({
         : `${opponentName} leads by ${Math.abs(difference)}`;
   const status = completed
     ? 'Puzzle solved'
-    : isDealing
+    : isDealing && opponentKind === 'ai'
       ? 'AI is dealing…'
       : isJudging
         ? 'Judging your turn…'
         : isEndingTurn
-          ? 'Opponent is moving…'
-          : 'Your move';
+          ? opponentKind === 'ai'
+            ? 'Opponent is moving…'
+            : 'Ending your turn…'
+          : waitingForOpponent
+            ? `${opponentName} is playing…`
+            : 'Your move';
 
   return (
     <section
@@ -164,6 +175,7 @@ export const RacePanel = ({
           name={opponentName}
           score={opponentScore}
           opponent
+          opponentKind={opponentKind}
           isJudging={isJudging}
         />
       </div>
@@ -184,7 +196,7 @@ export const RacePanel = ({
             className={`size-1.5 rounded-full ${
               completed
                 ? 'bg-emerald-400'
-                : isJudging || isEndingTurn
+                : isJudging || isEndingTurn || waitingForOpponent
                   ? 'animate-pulse bg-brand-soft'
                   : 'bg-emerald-400'
             }`}

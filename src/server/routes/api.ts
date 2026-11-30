@@ -5,6 +5,7 @@ import {
   type EndTurnResponse,
   type ErrorResponse,
   type GameResponse,
+  type MatchmakingResponse,
   type RackTile,
   type SaveLettersResponse,
   type SubmitResponse,
@@ -30,8 +31,15 @@ import {
   saveState,
   submitAttempt,
 } from '../core/game';
+import { isMatchMember, readMatch } from '../core/match';
 import { postDifficulty } from '../core/post';
 import { flagRecovery, loadDailyGame } from '../services/dailyGames/storage';
+import {
+  cancelMatchmaking,
+  getActiveMatchmaking,
+  joinMatchmaking,
+  loadMatchmakingGame,
+} from '../services/matchmaking/store';
 
 export const api = new Hono();
 
@@ -40,8 +48,13 @@ type SaveBody = {
   rack?: unknown;
   difficulty?: unknown;
   swapIds?: unknown;
+  matchId?: unknown;
 };
-type LetterBody = { letters?: unknown; difficulty?: unknown };
+type LetterBody = {
+  letters?: unknown;
+  difficulty?: unknown;
+  matchId?: unknown;
+};
 type RestartBody = { difficulty?: unknown };
 
 const readBody = async <T>(c: Context) =>
@@ -94,6 +107,39 @@ const viewer = async (): Promise<{ userId: string; username: string }> => {
   const username =
     context.username ?? (await reddit.getCurrentUsername()) ?? 'anonymous';
   return { userId, username };
+};
+
+const humanViewer = async (): Promise<{ userId: string; username: string }> => {
+  const userId = context.userId ?? context.loid;
+  if (!userId) throw new Error('Sign in to play with another human');
+  const current = await viewer();
+  return { ...current, userId };
+};
+
+const parseMatchId = (value: unknown): string | null | undefined => {
+  if (value === undefined) return undefined;
+  return typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value)
+    ? value
+    : null;
+};
+
+const mutationTarget = async (
+  matchId: string | undefined,
+  userId: string,
+  fallback: Difficulty
+): Promise<{ date: string; difficulty: Difficulty }> => {
+  if (matchId === undefined) {
+    return { date: utcDate(), difficulty: fallback };
+  }
+  const match = await readMatch(redis, matchId);
+  if (match === null) throw new Error('Match not found');
+  if (match.postId !== context.postId) {
+    throw new Error('Match does not belong to this post');
+  }
+  if (!isMatchMember(match, userId)) {
+    throw new Error('You are not in this match');
+  }
+  return { date: match.date, difficulty: match.difficulty };
 };
 
 const parseLetters = (
@@ -170,6 +216,8 @@ const turnResponse = (result: TurnResult): EndTurnResponse => ({
   opponent: result.opponent,
   judgement: result.judgement,
   opponentJudgement: result.opponentJudgement,
+  match: result.match,
+  completion: result.completion,
 });
 
 const missingPost = (c: Context) =>
@@ -203,12 +251,149 @@ const mutationFailed = (c: Context, error: unknown) => {
       400
     );
   }
+  if (
+    error instanceof Error &&
+    (error.message === 'Wait for your opponent to finish their turn' ||
+      error.message === 'This match has ended' ||
+      error.message === 'Shared board is not complete yet' ||
+      error.message === 'Matchmaking is already in progress' ||
+      error.message === 'Lock ownership lost')
+  ) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: error.message },
+      409
+    );
+  }
+  if (error instanceof Error && error.message === 'Match not found') {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: error.message },
+      404
+    );
+  }
+  if (
+    error instanceof Error &&
+    (error.message === 'You are not in this match' ||
+      error.message === 'Match does not belong to this puzzle' ||
+      error.message === 'Match does not belong to this post')
+  ) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: error.message },
+      403
+    );
+  }
+  if (error instanceof Error && error.message === 'Puzzle unavailable') {
+    return c.json<ErrorResponse>(
+      {
+        type: 'error',
+        message:
+          "Today's game is temporarily unavailable. Please check back soon.",
+      },
+      503
+    );
+  }
   console.error('Move failed:', error);
   return c.json<ErrorResponse>(
     { type: 'error', message: 'Could not complete the move' },
     500
   );
 };
+
+api.get('/match', async (c) => {
+  const postId = context.postId;
+  if (!postId) return missingPost(c);
+  try {
+    const { userId, username } = await humanViewer();
+    const active = await getActiveMatchmaking(
+      redis,
+      postId,
+      userId,
+      Date.now()
+    );
+    if (active === null) return c.json<MatchmakingResponse>({ type: 'idle' });
+    if (active.kind === 'waiting') {
+      return c.json<MatchmakingResponse>({
+        type: 'waiting',
+        ticketId: active.ticket.ticketId,
+        joinedAt: active.ticket.joinedAt,
+        difficulty: active.ticket.difficulty,
+      });
+    }
+    const puzzle = await dailyPuzzle(active.date, active.difficulty);
+    if (puzzle === null) {
+      return await gameUnavailable(c, active.date, active.difficulty);
+    }
+    return c.json<MatchmakingResponse>({
+      type: 'game',
+      game: await loadMatchmakingGame(active, userId, username, puzzle),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Sign in')) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: error.message },
+        401
+      );
+    }
+    return mutationFailed(c, error);
+  }
+});
+
+api.post('/match/join', async (c) => {
+  const postId = context.postId;
+  if (!postId) return missingPost(c);
+  const body = await readBody<RestartBody>(c);
+  if (!isDifficulty(body?.difficulty)) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Invalid difficulty' },
+      400
+    );
+  }
+  const date = utcDate();
+  const difficulty = body.difficulty;
+  try {
+    const { userId, username } = await humanViewer();
+    const puzzle = await dailyPuzzle(date, difficulty);
+    if (puzzle === null) return await gameUnavailable(c, date, difficulty);
+    return c.json<MatchmakingResponse>(
+      await joinMatchmaking({
+        store: redis,
+        postId,
+        date,
+        difficulty,
+        userId,
+        username,
+        puzzle,
+        loadPuzzle: dailyPuzzle,
+        now: Date.now(),
+      })
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Sign in')) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: error.message },
+        401
+      );
+    }
+    return mutationFailed(c, error);
+  }
+});
+
+api.post('/match/cancel', async (c) => {
+  const postId = context.postId;
+  if (!postId) return missingPost(c);
+  try {
+    const { userId } = await humanViewer();
+    await cancelMatchmaking(redis, postId, userId);
+    return c.json<MatchmakingResponse>({ type: 'idle' });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Sign in')) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: error.message },
+        401
+      );
+    }
+    return mutationFailed(c, error);
+  }
+});
 
 api.get('/game', async (c) => {
   const postId = context.postId;
@@ -282,57 +467,79 @@ api.post('/game/letters', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
   const body = await readBody<SaveBody>(c);
-  const difficulty = requestedDifficulty(body);
-  const date = utcDate();
-  const puzzle = await dailyPuzzle(date, difficulty);
-  if (puzzle === null) return await gameUnavailable(c, date, difficulty);
-  const parsed = parseSave(body, puzzle);
-  if (parsed === null) {
+  const matchId = parseMatchId(body?.matchId);
+  if (matchId === null) {
     return c.json<ErrorResponse>(
-      { type: 'error', message: 'Invalid grid' },
+      { type: 'error', message: 'Invalid match id' },
       400
     );
   }
-  const { userId } = await viewer();
   try {
+    const { userId } = await viewer();
+    const { date, difficulty } = await mutationTarget(
+      matchId,
+      userId,
+      requestedDifficulty(body)
+    );
+    const puzzle = await dailyPuzzle(date, difficulty);
+    if (puzzle === null) return await gameUnavailable(c, date, difficulty);
+    const parsed = parseSave(body, puzzle);
+    if (parsed === null) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: 'Invalid grid' },
+        400
+      );
+    }
     await saveState(
       date,
       difficulty,
       userId,
       parsed.letters,
       parsed.rack,
-      puzzle
+      puzzle,
+      matchId
     );
+    return c.json<SaveLettersResponse>({ type: 'saved' });
   } catch (error) {
     return mutationFailed(c, error);
   }
-  return c.json<SaveLettersResponse>({ type: 'saved' });
 });
 
 api.post('/game/turn', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
   const body = await readBody<SaveBody>(c);
-  const difficulty = requestedDifficulty(body);
-  const date = utcDate();
-  const puzzle = await dailyPuzzle(date, difficulty);
-  if (puzzle === null) return await gameUnavailable(c, date, difficulty);
-  const parsed = parseSave(body, puzzle);
-  if (parsed === null) {
+  const matchId = parseMatchId(body?.matchId);
+  if (matchId === null) {
     return c.json<ErrorResponse>(
-      { type: 'error', message: 'Invalid grid' },
+      { type: 'error', message: 'Invalid match id' },
       400
     );
   }
-  const { userId } = await viewer();
   try {
+    const { userId } = await viewer();
+    const { date, difficulty } = await mutationTarget(
+      matchId,
+      userId,
+      requestedDifficulty(body)
+    );
+    const puzzle = await dailyPuzzle(date, difficulty);
+    if (puzzle === null) return await gameUnavailable(c, date, difficulty);
+    const parsed = parseSave(body, puzzle);
+    if (parsed === null) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: 'Invalid grid' },
+        400
+      );
+    }
     const result = await endTurn({
       date,
-      difficulty: difficulty,
-      userId: userId,
-      puzzle: puzzle,
+      difficulty,
+      userId,
+      puzzle,
       letters: parsed.letters,
       rack: parsed.rack,
+      matchId,
     });
     if (result === null) {
       return c.json<ErrorResponse>(
@@ -350,28 +557,39 @@ api.post('/game/swap', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
   const body = await readBody<SaveBody>(c);
-  const difficulty = requestedDifficulty(body);
-  const date = utcDate();
-  const puzzle = await dailyPuzzle(date, difficulty);
-  if (puzzle === null) return await gameUnavailable(c, date, difficulty);
-  const parsed = parseSave(body, puzzle);
-  const swapIds = parseSwapIds(body?.swapIds);
-  if (parsed === null || swapIds === null) {
+  const matchId = parseMatchId(body?.matchId);
+  if (matchId === null) {
     return c.json<ErrorResponse>(
-      { type: 'error', message: 'Invalid swap request' },
+      { type: 'error', message: 'Invalid match id' },
       400
     );
   }
-  const { userId } = await viewer();
   try {
+    const { userId } = await viewer();
+    const { date, difficulty } = await mutationTarget(
+      matchId,
+      userId,
+      requestedDifficulty(body)
+    );
+    const puzzle = await dailyPuzzle(date, difficulty);
+    if (puzzle === null) return await gameUnavailable(c, date, difficulty);
+    const parsed = parseSave(body, puzzle);
+    const swapIds = parseSwapIds(body?.swapIds);
+    if (parsed === null || swapIds === null) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: 'Invalid swap request' },
+        400
+      );
+    }
     const result = await endTurn({
       date,
-      difficulty: difficulty,
-      userId: userId,
-      puzzle: puzzle,
+      difficulty,
+      userId,
+      puzzle,
       letters: parsed.letters,
       rack: parsed.rack,
       swapIds,
+      matchId,
     });
     if (result === null) {
       return c.json<ErrorResponse>(
@@ -389,26 +607,37 @@ api.post('/game/submit', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
   const body = await readBody<LetterBody>(c);
-  const difficulty = requestedDifficulty(body);
-  const date = utcDate();
-  const puzzle = await dailyPuzzle(date, difficulty);
-  if (puzzle === null) return await gameUnavailable(c, date, difficulty);
-  const letters = parseLetters(body, puzzle);
-  if (letters === null) {
+  const matchId = parseMatchId(body?.matchId);
+  if (matchId === null) {
     return c.json<ErrorResponse>(
-      { type: 'error', message: 'Invalid grid' },
+      { type: 'error', message: 'Invalid match id' },
       400
     );
   }
-  const { userId, username } = await viewer();
   try {
+    const { userId, username } = await viewer();
+    const { date, difficulty } = await mutationTarget(
+      matchId,
+      userId,
+      requestedDifficulty(body)
+    );
+    const puzzle = await dailyPuzzle(date, difficulty);
+    if (puzzle === null) return await gameUnavailable(c, date, difficulty);
+    const letters = parseLetters(body, puzzle);
+    if (letters === null) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: 'Invalid grid' },
+        400
+      );
+    }
     const result = await submitAttempt({
       date,
-      difficulty: difficulty,
-      userId: userId,
-      username: username,
-      puzzle: puzzle,
-      letters: letters,
+      difficulty,
+      userId,
+      username,
+      puzzle,
+      letters,
+      matchId,
     });
     if (!result.correct) {
       return c.json<SubmitResponse>({

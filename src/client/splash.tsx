@@ -29,7 +29,7 @@ export const Splash = () => (
         The crossword race
       </h1>
       <p className="truncate text-xs text-white/55">
-        Race the clock. Outsmart the AI.
+        Race the clock. Challenge AI or a human.
       </p>
     </div>
     <Button

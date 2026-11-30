@@ -4,6 +4,8 @@ import type {
   ErrorResponse,
   GameResponse,
   LeaderboardRow,
+  MatchmakingResponse,
+  MatchView,
   OpponentView,
   RackTile,
   SubmitResponse,
@@ -30,6 +32,7 @@ import {
 } from './useJudging';
 
 export type Cursor = CellPos & { direction: Direction };
+export type GameMode = 'ai' | 'waiting' | 'human';
 
 type PuzzleIndex = {
   cells: Map<string, CellView>;
@@ -39,6 +42,10 @@ type PuzzleIndex = {
 type State = {
   status: 'loading' | 'ready' | 'error';
   error: string | null;
+  mode: GameMode;
+  match: MatchView | null;
+  waitingSince: number;
+  matching: boolean;
   puzzle: PuzzleView | null;
   letters: string[];
   rack: RackTile[];
@@ -65,6 +72,10 @@ type State = {
 const initialState: State = {
   status: 'loading',
   error: null,
+  mode: 'ai',
+  match: null,
+  waitingSince: 0,
+  matching: false,
   puzzle: null,
   letters: [],
   rack: [],
@@ -143,12 +154,21 @@ const isFilled = (
   });
 };
 
+const canEditState = (state: State): boolean =>
+  !state.completion &&
+  (state.mode === 'ai' ||
+    (state.match?.status === 'active' && state.match.yourTurn));
+
 const rackSnapshot = (rack: readonly RackTile[]): string =>
   rack.map((tile) => `${tile.id}:${tile.letter}`).join(',');
 
 const stateFromGame = (data: GameResponse): State => ({
   status: 'ready',
   error: null,
+  mode: data.match ? 'human' : 'ai',
+  match: data.match ?? null,
+  waitingSince: 0,
+  matching: false,
   puzzle: data.puzzle,
   letters: data.letters,
   rack: data.rack,
@@ -172,6 +192,7 @@ const stateFromGame = (data: GameResponse): State => ({
 
 export const useGame = () => {
   const [state, setState] = useState<State>(initialState);
+  const stateRef = useRef(state);
   const savedRef = useRef<string>('');
   const submittedRef = useRef<string>('');
   const lettersRef = useRef(state.letters);
@@ -184,13 +205,16 @@ export const useGame = () => {
   const [now, setNow] = useState(() => Date.now());
   const [judgingInput, setJudgingInput] = useState<JudgingInput | null>(null);
   const judging = useJudging(judgingInput);
+  const judgingRef = useRef(judging);
 
   useEffect(() => {
+    stateRef.current = state;
     lettersRef.current = state.letters;
     rackRef.current = state.rack;
     scoreRef.current = state.score;
     opponentScoreRef.current = state.opponent.score;
-  }, [state.letters, state.rack, state.score, state.opponent.score]);
+    judgingRef.current = judging;
+  }, [state, judging]);
 
   const index = useMemo(() => indexPuzzle(state.puzzle), [state.puzzle]);
 
@@ -198,24 +222,63 @@ export const useGame = () => {
     let cancelled = false;
     const load = async () => {
       try {
-        const response = await fetch('/api/game');
-        const data: GameResponse | ErrorResponse = await response.json();
-        if (cancelled) return;
-        if (data.type !== 'game') {
-          setState({
-            ...initialState,
-            status: 'error',
-            error: data.message,
-          });
-          return;
+        let matchData: MatchmakingResponse | null = null;
+        let matchError: Error | null = null;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (cancelled) return;
+          try {
+            const response = await fetch('/api/match');
+            const data: MatchmakingResponse | ErrorResponse =
+              await response.json();
+            if (cancelled) return;
+            if (data.type !== 'error') {
+              matchData = data;
+              break;
+            }
+            matchError = new Error(data.message);
+          } catch (error) {
+            matchError =
+              error instanceof Error ? error : new Error('Match status failed');
+          }
+          if (attempt < 2) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 200));
+          }
         }
-        savedRef.current = `${data.letters.join('/')}|${rackSnapshot(
-          data.rack
+        if (cancelled) return;
+        if (matchData === null) {
+          throw matchError ?? new Error('Could not check matchmaking status');
+        }
+        let current: GameResponse;
+        let waitingSince = 0;
+        if (matchData.type === 'game') {
+          current = matchData.game;
+        } else {
+          const response =
+            matchData.type === 'waiting'
+              ? await fetch('/api/game/difficulty', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ difficulty: matchData.difficulty }),
+                })
+              : await fetch('/api/game');
+          const data: GameResponse | ErrorResponse = await response.json();
+          if (data.type !== 'game') throw new Error(data.message);
+          current = data;
+          if (matchData.type === 'waiting') waitingSince = matchData.joinedAt;
+        }
+        if (cancelled) return;
+        const restored = stateFromGame(current);
+        if (waitingSince > 0) {
+          restored.mode = 'waiting';
+          restored.waitingSince = waitingSince;
+        }
+        savedRef.current = `${current.letters.join('/')}|${rackSnapshot(
+          current.rack
         )}`;
         submittedRef.current = '';
         setNow(Date.now());
         setJudgingInput(null);
-        setState(stateFromGame(data));
+        setState(restored);
       } catch (error) {
         if (cancelled) return;
         console.error('Failed to load crossword', error);
@@ -233,15 +296,18 @@ export const useGame = () => {
   }, []);
 
   useEffect(() => {
-    if (state.status !== 'ready' || state.completion) return;
+    if (state.status !== 'ready') return;
+    if (state.mode !== 'waiting' && state.completion) return;
     const id = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(id);
-  }, [state.status, state.completion]);
+  }, [state.status, state.mode, state.completion]);
 
   // Persist progress after a short idle period.
   useEffect(() => {
     if (
       state.status !== 'ready' ||
+      state.mode === 'waiting' ||
+      (state.mode === 'human' && !state.match?.yourTurn) ||
       state.completion ||
       state.endingTurn ||
       state.switchingDifficulty ||
@@ -252,16 +318,24 @@ export const useGame = () => {
     const snapshot = `${state.letters.join('/')}|${rackSnapshot(state.rack)}`;
     if (snapshot === savedRef.current) return;
     const timer = setTimeout(() => {
-      savedRef.current = snapshot;
-      const save = fetch('/api/game/letters', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          letters: state.letters,
-          rack: state.rack,
-          difficulty: state.puzzle?.difficulty,
-        }),
-      })
+      const previous = saveRef.current ?? Promise.resolve();
+      const save = previous
+        .then(() =>
+          fetch('/api/game/letters', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              letters: state.letters,
+              rack: state.rack,
+              difficulty: state.puzzle?.difficulty,
+              matchId: state.match?.id,
+            }),
+          })
+        )
+        .then((response) => {
+          if (!response.ok) throw new Error('Could not save progress');
+          savedRef.current = snapshot;
+        })
         .catch((error: unknown) => {
           console.error('Failed to save progress', error);
         })
@@ -275,6 +349,8 @@ export const useGame = () => {
     state.letters,
     state.rack,
     state.status,
+    state.mode,
+    state.match,
     state.completion,
     state.endingTurn,
     state.puzzle,
@@ -338,7 +414,7 @@ export const useGame = () => {
   const placeTile = useCallback(
     (tileId: string, pos: CellPos) => {
       setState((prev) => {
-        if (prev.completion || !prev.puzzle) return prev;
+        if (!canEditState(prev) || !prev.puzzle) return prev;
         const tile = prev.rack.find((item) => item.id === tileId);
         if (!tile) return prev;
         const cell = index.cells.get(cellKey(pos));
@@ -369,7 +445,7 @@ export const useGame = () => {
   const moveTile = useCallback(
     (tileId: string, pos: CellPos) => {
       setState((prev) => {
-        if (prev.completion || !prev.puzzle) return prev;
+        if (!canEditState(prev) || !prev.puzzle) return prev;
         const match = Object.entries(prev.placements).find(
           ([, id]) => id === tileId
         );
@@ -401,7 +477,7 @@ export const useGame = () => {
   /** Returns a tile placed this turn to the rack before judgment. */
   const returnTile = useCallback((tileId: string) => {
     setState((prev) => {
-      if (prev.completion || prev.rack.length >= RACK_SIZE) return prev;
+      if (!canEditState(prev) || prev.rack.length >= RACK_SIZE) return prev;
       const match = Object.entries(prev.placements).find(
         ([, id]) => id === tileId
       );
@@ -451,11 +527,7 @@ export const useGame = () => {
   );
 
   const applyTurn = useCallback(
-    (
-      data: EndTurnResponse,
-      swapped: number,
-      before: JudgementStart
-    ): void => {
+    (data: EndTurnResponse, swapped: number, before: JudgementStart): void => {
       setJudgingInput({ response: data, before });
       savedRef.current = `${data.letters.join('/')}|${rackSnapshot(data.rack)}`;
       setState((prev) => ({
@@ -469,6 +541,8 @@ export const useGame = () => {
         score: data.score,
         lastTurn: { delta: data.delta, returned: data.returned, swapped },
         opponent: data.opponent,
+        match: data.match ?? prev.match,
+        completion: data.completion ?? null,
         endingTurn: false,
       }));
     },
@@ -479,7 +553,7 @@ export const useGame = () => {
     if (
       turnInFlightRef.current ||
       !state.puzzle ||
-      state.completion ||
+      !canEditState(state) ||
       state.endingTurn ||
       state.submitting ||
       state.restarting ||
@@ -503,6 +577,7 @@ export const useGame = () => {
           letters,
           rack,
           difficulty: state.puzzle.difficulty,
+          matchId: state.match?.id,
         }),
       });
       const data: EndTurnResponse | ErrorResponse = await response.json();
@@ -532,27 +607,14 @@ export const useGame = () => {
     } finally {
       turnInFlightRef.current = false;
     }
-  }, [
-    state.puzzle,
-    state.completion,
-    state.endingTurn,
-    state.submitting,
-    state.restarting,
-    state.switchingDifficulty,
-    state.letters,
-    state.rack,
-    state.score,
-    state.opponent.score,
-    judging,
-    applyTurn,
-  ]);
+  }, [state, judging, applyTurn]);
 
   const swapTurn = useCallback(
     async (swapIds: readonly string[]): Promise<boolean> => {
       if (
         turnInFlightRef.current ||
         !state.puzzle ||
-        state.completion ||
+        !canEditState(state) ||
         state.endingTurn ||
         state.restarting ||
         state.switchingDifficulty ||
@@ -570,7 +632,7 @@ export const useGame = () => {
       await saveRef.current;
       if (epoch !== epochRef.current) return false;
       const letters = state.letters;
-    const rack = state.rack;
+      const rack = state.rack;
       try {
         const response = await fetch('/api/game/swap', {
           method: 'POST',
@@ -580,6 +642,7 @@ export const useGame = () => {
             rack,
             swapIds,
             difficulty: state.puzzle.difficulty,
+            matchId: state.match?.id,
           }),
         });
         const data: EndTurnResponse | ErrorResponse = await response.json();
@@ -612,26 +675,13 @@ export const useGame = () => {
         turnInFlightRef.current = false;
       }
     },
-    [
-      state.puzzle,
-      state.completion,
-      state.endingTurn,
-      state.restarting,
-      state.switchingDifficulty,
-      state.submitting,
-      state.pileCount,
-      state.letters,
-      state.rack,
-      state.score,
-      state.opponent.score,
-      judging,
-      applyTurn,
-    ]
+    [state, judging, applyTurn]
   );
 
   const restart = useCallback(async () => {
     if (
       state.status !== 'ready' ||
+      state.mode !== 'ai' ||
       state.restarting ||
       state.submitting ||
       state.endingTurn ||
@@ -673,6 +723,7 @@ export const useGame = () => {
     }
   }, [
     state.status,
+    state.mode,
     state.puzzle,
     state.restarting,
     state.submitting,
@@ -684,6 +735,7 @@ export const useGame = () => {
     async (difficulty: Difficulty) => {
       if (
         state.status !== 'ready' ||
+        state.mode !== 'ai' ||
         !state.puzzle ||
         state.puzzle.difficulty === difficulty ||
         state.switchingDifficulty ||
@@ -752,6 +804,7 @@ export const useGame = () => {
     },
     [
       state.status,
+      state.mode,
       state.puzzle,
       state.completion,
       state.switchingDifficulty,
@@ -764,8 +817,10 @@ export const useGame = () => {
 
   const submit = useCallback(async () => {
     if (
+      state.mode === 'waiting' ||
       !state.puzzle ||
       state.completion ||
+      (state.mode === 'human' && state.match?.status === 'abandoned') ||
       state.submitting ||
       state.restarting ||
       state.switchingDifficulty
@@ -785,6 +840,7 @@ export const useGame = () => {
         body: JSON.stringify({
           letters: lettersRef.current,
           difficulty: state.puzzle.difficulty,
+          matchId: state.match?.id,
         }),
       });
       const data: SubmitResponse | ErrorResponse = await response.json();
@@ -822,6 +878,8 @@ export const useGame = () => {
       }));
     }
   }, [
+    state.mode,
+    state.match,
     state.puzzle,
     state.completion,
     state.submitting,
@@ -834,6 +892,8 @@ export const useGame = () => {
   const hasPending = Object.keys(state.placements).length > 0;
   const filledSnapshot =
     state.status === 'ready' &&
+    state.mode !== 'waiting' &&
+    !(state.mode === 'human' && state.match?.status === 'abandoned') &&
     !state.completion &&
     !state.switchingDifficulty &&
     !hasPending &&
@@ -852,6 +912,304 @@ export const useGame = () => {
     void submit();
   }, [filledSnapshot, submit]);
 
+  const findMatch = useCallback(async (): Promise<void> => {
+    const current = stateRef.current;
+    if (
+      current.status !== 'ready' ||
+      current.matching ||
+      current.mode === 'waiting' ||
+      (current.mode === 'human' && current.match?.status === 'active')
+    ) {
+      return;
+    }
+    const previous = current;
+    epochRef.current += 1;
+    const epoch = epochRef.current;
+    setState((prev) => ({
+      ...prev,
+      mode: 'waiting',
+      match: null,
+      waitingSince: Date.now(),
+      matching: true,
+      notice: null,
+    }));
+    try {
+      if (previous.mode === 'ai' && previous.puzzle) {
+        await saveRef.current;
+        const snapshot = `${lettersRef.current.join('/')}|${rackSnapshot(
+          rackRef.current
+        )}`;
+        if (snapshot !== savedRef.current) {
+          const saved = await fetch('/api/game/letters', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              letters: lettersRef.current,
+              rack: rackRef.current,
+              difficulty: previous.puzzle.difficulty,
+            }),
+          });
+          if (!saved.ok) throw new Error('Could not save progress');
+          savedRef.current = snapshot;
+        }
+      }
+      const response = await fetch('/api/match/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ difficulty: current.puzzle?.difficulty }),
+      });
+      const data: MatchmakingResponse | ErrorResponse = await response.json();
+      if (epoch !== epochRef.current) return;
+      if (!response.ok || data.type === 'error') {
+        throw new Error(
+          data.type === 'error' ? data.message : 'Matchmaking request failed'
+        );
+      }
+      if (data.type === 'game') {
+        savedRef.current = `${data.game.letters.join('/')}|${rackSnapshot(
+          data.game.rack
+        )}`;
+        submittedRef.current = '';
+        setNow(Date.now());
+        setJudgingInput(null);
+        setState(stateFromGame(data.game));
+        return;
+      }
+      if (data.type === 'waiting') {
+        setState((prev) => ({
+          ...prev,
+          mode: 'waiting',
+          waitingSince: data.joinedAt,
+          matching: false,
+        }));
+        return;
+      }
+      if (data.type === 'idle') {
+        setState({
+          ...previous,
+          matching: false,
+          notice: 'No active match was found.',
+        });
+        return;
+      }
+    } catch (error) {
+      if (epoch !== epochRef.current) return;
+      console.error('Failed to find a human match', error);
+      try {
+        const status = await fetch('/api/match');
+        const data: MatchmakingResponse | ErrorResponse = await status.json();
+        if (epoch !== epochRef.current) return;
+        if (data.type === 'game') {
+          savedRef.current = `${data.game.letters.join('/')}|${rackSnapshot(
+            data.game.rack
+          )}`;
+          submittedRef.current = '';
+          setNow(Date.now());
+          setJudgingInput(null);
+          setState(stateFromGame(data.game));
+          return;
+        }
+        if (data.type === 'waiting') {
+          setState((prev) => ({
+            ...prev,
+            mode: 'waiting',
+            waitingSince: data.joinedAt,
+            matching: false,
+            notice: 'Connected. Still waiting for an opponent.',
+          }));
+          return;
+        }
+        if (data.type === 'error') {
+          setState((prev) => ({
+            ...prev,
+            mode: 'waiting',
+            matching: false,
+            notice: 'Still checking for an opponent…',
+          }));
+          return;
+        }
+      } catch (statusError) {
+        if (epoch !== epochRef.current) return;
+        console.error('Failed to reconcile matchmaking', statusError);
+        setState((prev) => ({
+          ...prev,
+          mode: 'waiting',
+          matching: false,
+          notice: 'Connection lost. Still checking for an opponent…',
+        }));
+        return;
+      }
+      setState({
+        ...previous,
+        matching: false,
+        notice: 'Could not find an opponent. Try again.',
+      });
+    }
+  }, []);
+
+  const cancelMatch = useCallback(async (): Promise<void> => {
+    const current = stateRef.current;
+    if (current.mode === 'ai' || current.matching) return;
+    epochRef.current += 1;
+    const epoch = epochRef.current;
+    setState((prev) => ({ ...prev, matching: true, notice: null }));
+    try {
+      const response = await fetch('/api/match/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      const data: MatchmakingResponse | ErrorResponse = await response.json();
+      if (epoch !== epochRef.current) return;
+      if (data.type === 'error') {
+        setState({ ...current, matching: false, notice: data.message });
+        return;
+      }
+      if (data.type !== 'idle') {
+        setState({
+          ...current,
+          matching: false,
+          notice: 'Could not leave matchmaking. Try again.',
+        });
+        return;
+      }
+      const gameResponse = await fetch('/api/game/difficulty', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ difficulty: current.puzzle?.difficulty }),
+      });
+      const aiGame: GameResponse | ErrorResponse = await gameResponse.json();
+      if (epoch !== epochRef.current) return;
+      if (aiGame.type !== 'game') {
+        throw new Error(aiGame.message);
+      }
+      savedRef.current = `${aiGame.letters.join('/')}|${rackSnapshot(
+        aiGame.rack
+      )}`;
+      submittedRef.current = '';
+      setNow(Date.now());
+      setJudgingInput(null);
+      setState(stateFromGame(aiGame));
+    } catch (error) {
+      if (epoch !== epochRef.current) return;
+      console.error('Failed to leave matchmaking', error);
+      setState({
+        ...current,
+        matching: false,
+        notice: 'Could not leave matchmaking. Try again.',
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (state.mode === 'ai' || state.matching) return;
+    if (state.mode === 'human' && state.match?.status !== 'active') return;
+    let cancelled = false;
+    let polling = false;
+    const poll = async (): Promise<void> => {
+      if (
+        polling ||
+        stateRef.current.matching ||
+        turnInFlightRef.current ||
+        judgingRef.current !== null
+      ) {
+        return;
+      }
+      polling = true;
+      const epoch = epochRef.current;
+      try {
+        const response = await fetch('/api/match');
+        const data: MatchmakingResponse | ErrorResponse = await response.json();
+        if (
+          cancelled ||
+          epoch !== epochRef.current ||
+          data.type === 'error' ||
+          turnInFlightRef.current ||
+          judgingRef.current !== null
+        ) {
+          return;
+        }
+        const current = stateRef.current;
+        if (current.mode === 'ai') return;
+        if (data.type === 'idle') {
+          const gameResponse = await fetch('/api/game/difficulty', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ difficulty: current.puzzle?.difficulty }),
+          });
+          const gameData: GameResponse | ErrorResponse =
+            await gameResponse.json();
+          if (cancelled || epoch !== epochRef.current) return;
+          if (gameData.type !== 'game') return;
+          savedRef.current = `${gameData.letters.join('/')}|${rackSnapshot(
+            gameData.rack
+          )}`;
+          submittedRef.current = '';
+          setNow(Date.now());
+          setJudgingInput(null);
+          const restored = stateFromGame(gameData);
+          restored.notice =
+            current.mode === 'waiting'
+              ? 'Your search expired. Try again.'
+              : 'This match is no longer available.';
+          setState(restored);
+          return;
+        }
+        if (data.type === 'waiting') {
+          if (current.mode === 'waiting') {
+            setState((prev) => ({
+              ...prev,
+              waitingSince: data.joinedAt,
+              matching: false,
+            }));
+          }
+          return;
+        }
+        const next = data.game.match ?? null;
+        if (next === null) return;
+        if (
+          current.mode === 'human' &&
+          next.revision < (current.match?.revision ?? 0)
+        ) {
+          return;
+        }
+        const changed =
+          current.mode === 'waiting' ||
+          current.match?.revision !== next?.revision ||
+          current.match?.status !== next?.status;
+        if (!changed) {
+          setState((prev) =>
+            prev.matching ? { ...prev, matching: false } : prev
+          );
+          return;
+        }
+        savedRef.current = `${data.game.letters.join('/')}|${rackSnapshot(
+          data.game.rack
+        )}`;
+        submittedRef.current = '';
+        setNow(Date.now());
+        setJudgingInput(null);
+        setState({
+          ...stateFromGame(data.game),
+          notice:
+            next?.status === 'abandoned'
+              ? 'Your opponent left the match.'
+              : null,
+        });
+      } catch (error) {
+        if (!cancelled) console.error('Failed to poll match', error);
+      } finally {
+        polling = false;
+      }
+    };
+    void poll();
+    const id = setInterval(() => void poll(), 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [state.mode, state.match?.status, state.matching]);
+
   const currentEntry = useMemo(() => {
     if (!state.cursor) return null;
     const entries = index.entries.get(cellKey(state.cursor));
@@ -865,28 +1223,41 @@ export const useGame = () => {
 
   const elapsedMs =
     state.completion?.elapsedMs ?? Math.max(0, now - state.startedAt);
+  const canChangeMode =
+    state.status === 'ready' &&
+    !state.matching &&
+    !state.endingTurn &&
+    !state.submitting &&
+    !state.restarting &&
+    !state.switchingDifficulty &&
+    judging === null;
 
   return {
     ...state,
     currentEntry,
     elapsedMs,
+    now,
     judging,
     canEndTurn:
       state.status === 'ready' &&
-      !state.completion &&
+      canEditState(state) &&
+      !state.matching &&
       !state.submitting &&
       !state.endingTurn &&
       !state.restarting &&
-      !state.switchingDifficulty,
+      !state.switchingDifficulty &&
+      judging === null,
     canRestart:
       state.status === 'ready' &&
+      state.mode === 'ai' &&
       !state.restarting &&
       !state.submitting &&
       !state.endingTurn &&
       !state.switchingDifficulty,
     canSwap:
       state.status === 'ready' &&
-      !state.completion &&
+      canEditState(state) &&
+      !state.matching &&
       !state.submitting &&
       !state.endingTurn &&
       !state.restarting &&
@@ -896,11 +1267,15 @@ export const useGame = () => {
       state.rack.length > 0,
     canSwitchDifficulty:
       state.status === 'ready' &&
+      state.mode === 'ai' &&
       !state.switchingDifficulty &&
       !state.submitting &&
       !state.endingTurn &&
       !state.restarting &&
       judging === null,
+    canChangeMode,
+    findMatch,
+    cancelMatch,
     selectCell,
     selectEntry,
     nextEntry,

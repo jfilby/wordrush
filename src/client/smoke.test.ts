@@ -148,6 +148,33 @@ describe('ui smoke', () => {
     );
   });
 
+  it('keeps blocked cells visible in dark mode', () => {
+    const markup = renderToString(
+      h(DragBoard, {
+        puzzle,
+        letters: emptyGrid(puzzle),
+        rack: [],
+        placements: {},
+        cursor: null,
+        activeCells: new Set<string>(),
+        correctCells: noCells,
+        wrongCells: noCells,
+        wordCells: null,
+        flying: [],
+        dealing: [],
+        disabled: false,
+        onSelectCell: noop,
+        onPlaceTile: noop,
+        onMoveTile: noop,
+        onReturnTile: noop,
+      })
+    );
+    expect(markup).toContain(
+      'class="fill-neutral-800 stroke-neutral-300 ' +
+        'dark:fill-neutral-950 dark:stroke-neutral-500"'
+    );
+  });
+
   it('marks rack letters selected for swapping', () => {
     const markup = renderToString(
       h(DragBoard, {

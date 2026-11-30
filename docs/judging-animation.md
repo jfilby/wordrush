@@ -22,7 +22,9 @@ alongside the totals:
 
 `EndTurnResponse` carries the human `judgement` and `opponentJudgement`. The
 human detail describes the board before the AI moved; the AI detail describes
-its move on the updated board. `OpponentView` keeps only the summary counts.
+its move on the updated board. Human matches return an empty
+`opponentJudgement`, so only the player's move is animated. `OpponentView`
+keeps only the summary counts.
 
 Because score is `correctCellsOwned - misses + completedWordBonusOwned`, a
 turn's `delta` decomposes exactly into `correct.length - wrong.length` plus the

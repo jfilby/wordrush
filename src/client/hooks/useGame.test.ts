@@ -2,7 +2,13 @@
 import { act, createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GameResponse, RackTile } from '../../shared/api';
+import {
+  emptyJudgement,
+  type GameResponse,
+  type Judgement,
+  type MatchmakingResponse,
+  type RackTile,
+} from '../../shared/api';
 import type { CellPos, PuzzleView } from '../../shared/crossword';
 import type { Difficulty } from '../../shared/difficulty';
 import {
@@ -12,12 +18,13 @@ import {
 } from '../../shared/crossword';
 import { useGame } from './useGame';
 
-const board = (...rows: string[]): string[] => [
-  ...rows.map((row) => row.padEnd(6, '#')),
-  '###..#',
-  '####..',
-  '##..##',
-].slice(0, 6);
+const board = (...rows: string[]): string[] =>
+  [
+    ...rows.map((row) => row.padEnd(6, '#')),
+    '###..#',
+    '####..',
+    '##..##',
+  ].slice(0, 6);
 
 const spec: PuzzleSpec = {
   id: 'test',
@@ -54,6 +61,14 @@ const json = (body: unknown): Response =>
 /** The parts of the hook this test drives. */
 type GameView = {
   status: 'loading' | 'ready' | 'error';
+  mode: 'ai' | 'waiting' | 'human';
+  match: GameResponse['match'];
+  waitingSince: number;
+  matching: boolean;
+  judging: ReturnType<typeof useGame>['judging'];
+  canChangeMode: boolean;
+  findMatch: () => Promise<void>;
+  cancelMatch: () => Promise<void>;
   puzzle: PuzzleView | null;
   letters: string[];
   placements: Record<string, string>;
@@ -94,11 +109,18 @@ describe('useGame', () => {
   let submits: string[][];
   let selections: Difficulty[];
   let swaps: string[][];
+  let matchmaking: MatchmakingResponse;
   let loaded: GameResponse;
+  let turnJudgement: Judgement;
+  let pollGate: Promise<void> | null;
+  let releasePoll: (() => void) | null;
   let turnGate: Promise<void> | null;
   let releaseTurn: (() => void) | null;
   let saveGate: Promise<void> | null;
   let releaseSave: (() => void) | null;
+  let failNextSave: boolean;
+  let failNextJoin: boolean;
+  let failAiLoad: boolean;
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -110,10 +132,17 @@ describe('useGame', () => {
     submits = [];
     selections = [];
     swaps = [];
+    matchmaking = { type: 'idle' };
+    turnJudgement = emptyJudgement;
+    pollGate = null;
+    releasePoll = null;
     turnGate = null;
     releaseTurn = null;
     saveGate = null;
     releaseSave = null;
+    failNextSave = false;
+    failNextJoin = false;
+    failAiLoad = false;
 
     loaded = {
       type: 'game',
@@ -143,8 +172,22 @@ describe('useGame', () => {
         const url = String(input);
         if (url === '/api/game') {
           loads.push(url);
+          if (failAiLoad) return new Response(null, { status: 503 });
           return json(loaded);
         }
+        if (url === '/api/match') {
+          loads.push(url);
+          if (pollGate) await pollGate;
+          return json(matchmaking);
+        }
+        if (url === '/api/match/join') {
+          if (failNextJoin) {
+            failNextJoin = false;
+            return new Response(null, { status: 500 });
+          }
+          return json(matchmaking);
+        }
+        if (url === '/api/match/cancel') return json({ type: 'idle' });
         if (url === '/api/game/difficulty') {
           const body: { difficulty: Difficulty } = JSON.parse(
             String(init?.body)
@@ -189,6 +232,10 @@ describe('useGame', () => {
         }
         if (url.endsWith('/api/game/letters')) {
           if (saveGate) await saveGate;
+          if (failNextSave) {
+            failNextSave = false;
+            return new Response(null, { status: 500 });
+          }
           return json({ type: 'saved' });
         }
         if (url.endsWith('/api/game/submit')) {
@@ -206,6 +253,7 @@ describe('useGame', () => {
           const body = JSON.parse(String(init?.body)) as {
             letters: string[];
             rack: RackTile[];
+            matchId?: string;
           };
           turns.push(body);
           turn += 1;
@@ -218,12 +266,23 @@ describe('useGame', () => {
             score: turn - 1,
             delta: 1,
             returned: 0,
+            judgement: turnJudgement,
+            opponentJudgement: emptyJudgement,
             opponent: {
               username: 'WordRush AI',
               score: turn * 2,
               turn,
               lastMove: { placed: 2, completed: 0, delta: 2 },
             },
+            match: body.matchId
+              ? {
+                  id: body.matchId,
+                  status: 'active',
+                  revision: 2,
+                  yourTurn: false,
+                  startedAt: loaded.startedAt,
+                }
+              : null,
           });
         }
         throw new Error(`Unexpected request: ${url}`);
@@ -295,9 +354,7 @@ describe('useGame', () => {
     await settle();
 
     await act(async () => {
-      expect(
-        await game?.swapTurn(['tile-0', 'tile-1', 'tile-2'])
-      ).toBe(false);
+      expect(await game?.swapTurn(['tile-0', 'tile-1', 'tile-2'])).toBe(false);
     });
     expect(swaps).toEqual([]);
   });
@@ -446,7 +503,7 @@ describe('useGame', () => {
       root.render(createElement(Probe));
     });
     await settle();
-    expect(loads).toEqual(['/api/game']);
+    expect(loads).toEqual(['/api/match', '/api/game']);
 
     act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
     await act(async () => {
@@ -482,9 +539,7 @@ describe('useGame', () => {
     });
     const calls = vi
       .mocked(fetch)
-      .mock.calls.filter(([input]) =>
-        String(input).endsWith('/api/game/turn')
-      );
+      .mock.calls.filter(([input]) => String(input).endsWith('/api/game/turn'));
     expect(calls).toHaveLength(0);
 
     releaseSave?.();
@@ -517,9 +572,7 @@ describe('useGame', () => {
 
     const calls = vi
       .mocked(fetch)
-      .mock.calls.filter(([input]) =>
-        String(input).endsWith('/api/game/turn')
-      );
+      .mock.calls.filter(([input]) => String(input).endsWith('/api/game/turn'));
     expect(calls).toHaveLength(1);
 
     releaseTurn?.();
@@ -557,5 +610,276 @@ describe('useGame', () => {
     turnGate = null;
     expect(game?.endingTurn).toBe(false);
     expect(game?.canEndTurn).toBe(true);
+  });
+
+  it('reconnects to an active human match on load', async () => {
+    failAiLoad = true;
+    matchmaking = {
+      type: 'game',
+      game: {
+        ...loaded,
+        mode: 'human',
+        opponent: { ...loaded.opponent, username: 'bob' },
+        match: {
+          id: 'match-1',
+          status: 'active',
+          revision: 1,
+          yourTurn: false,
+          startedAt: loaded.startedAt,
+        },
+      },
+    };
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    expect(game?.mode).toBe('human');
+    expect(game?.match?.id).toBe('match-1');
+    expect(game?.canEndTurn).toBe(false);
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    expect(game?.letters[0]?.[0]).toBe('.');
+  });
+
+  it('waits, polls a pairing, and returns to the saved AI game', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    vi.useFakeTimers();
+    matchmaking = {
+      type: 'waiting',
+      ticketId: 'ticket-1',
+      joinedAt: Date.now(),
+      difficulty: 'easy',
+    };
+
+    await act(async () => {
+      await game?.findMatch();
+    });
+    expect(game?.mode).toBe('waiting');
+    expect(game?.matching).toBe(false);
+
+    matchmaking = {
+      type: 'game',
+      game: {
+        ...loaded,
+        mode: 'human',
+        opponent: { ...loaded.opponent, username: 'bob' },
+        match: {
+          id: 'match-1',
+          status: 'active',
+          revision: 1,
+          yourTurn: false,
+          startedAt: loaded.startedAt,
+        },
+      },
+    };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(game?.mode).toBe('human');
+    expect(game?.canEndTurn).toBe(false);
+
+    matchmaking = {
+      type: 'game',
+      game: {
+        ...loaded,
+        mode: 'human',
+        score: 3,
+        opponent: { ...loaded.opponent, username: 'bob', score: 2 },
+        match: {
+          id: 'match-1',
+          status: 'active',
+          revision: 2,
+          yourTurn: true,
+          startedAt: loaded.startedAt,
+        },
+      },
+    };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(game?.match?.revision).toBe(2);
+    expect(game?.canEndTurn).toBe(true);
+
+    await act(async () => {
+      await game?.cancelMatch();
+    });
+    expect(game?.mode).toBe('ai');
+    expect(game?.match).toBeNull();
+    expect(game?.puzzle?.difficulty).toBe('easy');
+  });
+
+  it('tags human turns and waits for the opponent', async () => {
+    matchmaking = {
+      type: 'game',
+      game: {
+        ...loaded,
+        mode: 'human',
+        match: {
+          id: 'match-1',
+          status: 'active',
+          revision: 1,
+          yourTurn: true,
+          startedAt: loaded.startedAt,
+        },
+      },
+    };
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    await act(async () => {
+      await game?.endTurn();
+    });
+
+    const request = vi
+      .mocked(fetch)
+      .mock.calls.find(([input]) => String(input).endsWith('/api/game/turn'));
+    expect(String(request?.[1]?.body)).toContain('"matchId":"match-1"');
+    expect(game?.match).toMatchObject({ revision: 2, yourTurn: false });
+    expect(game?.canEndTurn).toBe(false);
+  });
+
+  it('returns to the selected AI difficulty after matchmaking', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    await act(async () => {
+      await game?.selectDifficulty('medium');
+    });
+    matchmaking = {
+      type: 'waiting',
+      ticketId: 'ticket-1',
+      joinedAt: Date.now(),
+      difficulty: 'medium',
+    };
+    await act(async () => {
+      await game?.findMatch();
+    });
+    await act(async () => {
+      await game?.cancelMatch();
+    });
+
+    const requests = vi
+      .mocked(fetch)
+      .mock.calls.filter(([input]) =>
+        String(input).endsWith('/api/game/difficulty')
+      );
+    expect(String(requests.at(-1)?.[1]?.body)).toContain(
+      '"difficulty":"medium"'
+    );
+    expect(game?.puzzle?.difficulty).toBe('medium');
+  });
+
+  it('reconciles a join whose response was lost', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    matchmaking = {
+      type: 'game',
+      game: {
+        ...loaded,
+        mode: 'human',
+        match: {
+          id: 'match-1',
+          status: 'active',
+          revision: 1,
+          yourTurn: true,
+          startedAt: loaded.startedAt,
+        },
+      },
+    };
+    failNextJoin = true;
+
+    await act(async () => {
+      await game?.findMatch();
+    });
+    expect(game?.mode).toBe('human');
+    expect(game?.match?.id).toBe('match-1');
+  });
+
+  it('retries unsaved AI progress before entering matchmaking', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    vi.useFakeTimers();
+    failNextSave = true;
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+
+    matchmaking = {
+      type: 'waiting',
+      ticketId: 'ticket-1',
+      joinedAt: Date.now(),
+      difficulty: 'easy',
+    };
+    await act(async () => {
+      await game?.findMatch();
+    });
+
+    const saves = vi
+      .mocked(fetch)
+      .mock.calls.filter(([input]) =>
+        String(input).endsWith('/api/game/letters')
+      );
+    expect(saves).toHaveLength(2);
+    expect(String(saves[1]?.[1]?.body)).toContain('C');
+    expect(game?.mode).toBe('waiting');
+  });
+
+  it('ignores a stale poll that arrives during a newer turn', async () => {
+    matchmaking = {
+      type: 'game',
+      game: {
+        ...loaded,
+        mode: 'human',
+        match: {
+          id: 'match-1',
+          status: 'active',
+          revision: 1,
+          yourTurn: true,
+          startedAt: loaded.startedAt,
+        },
+      },
+    };
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    vi.useFakeTimers();
+    pollGate = new Promise<void>((resolve) => {
+      releasePoll = resolve;
+    });
+    turnJudgement = {
+      correct: [{ row: 0, col: 0 }],
+      wrong: [],
+      words: [],
+    };
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await act(async () => {
+      await game?.endTurn();
+    });
+    expect(game?.match?.revision).toBe(2);
+    expect(game?.judging).not.toBeNull();
+
+    releasePoll?.();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(game?.match?.revision).toBe(2);
+    expect(game?.judging).not.toBeNull();
+    pollGate = null;
   });
 });
