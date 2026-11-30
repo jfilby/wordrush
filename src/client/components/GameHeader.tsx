@@ -13,6 +13,8 @@ type Props = {
   restarting: boolean;
   canRestart: boolean;
   onRestart: () => void;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
 };
 
 const difficultyStyles: Record<Difficulty, string> = {
@@ -43,6 +45,29 @@ const RestartIcon = () => (
   </svg>
 );
 
+const SoundIcon = ({ muted }: { muted: boolean }) => (
+  <svg
+    aria-hidden="true"
+    className="size-4"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+    {muted ? (
+      <path d="m16 9 5 6m0-6-5 6" />
+    ) : (
+      <>
+        <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+        <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+      </>
+    )}
+  </svg>
+);
+
 export const GameHeader = ({
   title,
   author,
@@ -54,6 +79,8 @@ export const GameHeader = ({
   restarting,
   canRestart,
   onRestart,
+  soundEnabled,
+  onToggleSound,
 }: Props) => (
   <header className="flex flex-wrap items-center gap-3">
     <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -142,6 +169,17 @@ export const GameHeader = ({
         <RestartIcon />
         <span className="hidden sm:inline">
           {restarting ? 'Restarting…' : 'Restart'}
+        </span>
+      </Button>
+      <Button
+        variant="quiet"
+        onClick={onToggleSound}
+        aria-pressed={soundEnabled}
+        aria-label={soundEnabled ? 'Mute sounds' : 'Unmute sounds'}
+      >
+        <SoundIcon muted={!soundEnabled} />
+        <span className="hidden sm:inline">
+          {soundEnabled ? 'Sound on' : 'Sound off'}
         </span>
       </Button>
     </div>

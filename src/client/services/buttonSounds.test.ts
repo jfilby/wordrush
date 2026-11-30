@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ButtonSounds } from './buttonSounds';
+import { ButtonSounds, setButtonSoundsEnabled } from './buttonSounds';
 
 const setupAudio = () => {
   const start = vi.fn();
+  const gainParams: {
+    value: number;
+    cancelScheduledValues: ReturnType<typeof vi.fn>;
+    setValueAtTime: ReturnType<typeof vi.fn>;
+    linearRampToValueAtTime: ReturnType<typeof vi.fn>;
+  }[] = [];
   const fetchMock = vi.fn(async () => ({
     ok: true,
     arrayBuffer: async () => new ArrayBuffer(8),
@@ -23,20 +29,29 @@ const setupAudio = () => {
       createBufferSource = vi.fn(() => ({
         buffer: null,
         connect: vi.fn(),
+        disconnect: vi.fn(),
         start,
+        onended: () => {},
       }));
-      createGain = vi.fn(() => ({
-        gain: { value: 1 },
-        connect: vi.fn(),
-      }));
+      createGain = vi.fn(() => {
+        const gain = {
+          value: 0.7,
+          cancelScheduledValues: vi.fn(),
+          setValueAtTime: vi.fn(),
+          linearRampToValueAtTime: vi.fn(),
+        };
+        gainParams.push(gain);
+        return { gain, connect: vi.fn(), disconnect: vi.fn() };
+      });
     }
   );
-  return { start, fetchMock };
+  return { start, fetchMock, gainParams };
 };
 
 describe('ButtonSounds', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    setButtonSoundsEnabled(true);
   });
 
   it('plays release samples only, in sprite order', async () => {
@@ -64,5 +79,23 @@ describe('ButtonSounds', () => {
       sounds.load('/sounds/hi75-soft.mp3', 7),
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('mutes new and already-playing tile sounds', async () => {
+    const { start, gainParams } = setupAudio();
+    const sounds = new ButtonSounds();
+    await sounds.load('/sounds/hi75-soft.mp3', 7);
+    await sounds.playRelease();
+    setButtonSoundsEnabled(false);
+    sounds.silence();
+    expect(gainParams[0]?.linearRampToValueAtTime).toHaveBeenCalledWith(
+      0,
+      3.02
+    );
+    await sounds.playRelease();
+    expect(start).toHaveBeenCalledTimes(1);
+    setButtonSoundsEnabled(true);
+    await sounds.playRelease();
+    expect(start).toHaveBeenCalledTimes(2);
   });
 });

@@ -43,6 +43,8 @@ describe('ui smoke', () => {
         restarting: false,
         canRestart: true,
         onRestart: noop,
+        soundEnabled: true,
+        onToggleSound: noop,
       }),
       h(GameResult, { text: 'You win!', tone: 'win' }),
       h(GameResult, { text: 'You lose', tone: 'lose' }),

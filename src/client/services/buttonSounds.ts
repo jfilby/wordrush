@@ -12,6 +12,8 @@ type ReleaseSample = {
   duration: number;
 };
 
+let soundsEnabled = true;
+
 /** Plays only the release half of a button-sounds sprite file. */
 export class ButtonSounds {
   private context: AudioContext | undefined;
@@ -19,6 +21,7 @@ export class ButtonSounds {
   private samples: ReleaseSample[] = [];
   private nextSample = 0;
   private loading: Promise<void> | undefined;
+  private activeGains = new Set<GainNode>();
 
   /** Preloads a sprite; repeated calls share the in-flight load. */
   load(url: string, sampleCount: number): Promise<void> {
@@ -44,13 +47,14 @@ export class ButtonSounds {
   }
 
   async playRelease(): Promise<void> {
-    if (!this.context || !this.buffer) return;
+    if (!soundsEnabled || !this.context || !this.buffer) return;
     const sample = this.samples[this.nextSample++ % this.samples.length];
     if (!sample) return;
     // Resume audio after browser autoplay restrictions.
     if (this.context.state === 'suspended') {
       await this.context.resume();
     }
+    if (!soundsEnabled) return;
     const source = this.context.createBufferSource();
     const gain = this.context.createGain();
     source.buffer = this.buffer;
@@ -58,6 +62,18 @@ export class ButtonSounds {
     gain.connect(this.context.destination);
     gain.gain.value = 0.7;
     source.start(this.context.currentTime, sample.start, sample.duration);
+    this.activeGains.add(gain);
+    source.onended = () => this.activeGains.delete(gain);
+  }
+
+  /** Fades any sprite still ringing when the player mutes. */
+  silence(): void {
+    const now = this.context?.currentTime ?? 0;
+    for (const gain of this.activeGains) {
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0, now + 0.02);
+    }
   }
 
   async dispose(): Promise<void> {
@@ -66,6 +82,7 @@ export class ButtonSounds {
     this.buffer = undefined;
     this.samples = [];
     this.nextSample = 0;
+    this.activeGains.clear();
     this.loading = undefined;
   }
 }
@@ -89,6 +106,24 @@ export const playerWordSounds = new ButtonSounds();
 export const opponentLetterSounds = new ButtonSounds();
 export const opponentWordSounds = new ButtonSounds();
 
+const allButtonSounds = [
+  gridSounds,
+  rackSounds,
+  opponentSounds,
+  opponentRackSounds,
+  playerLetterSounds,
+  playerWordSounds,
+  opponentLetterSounds,
+  opponentWordSounds,
+];
+
+/** Mutes every tile sound, including samples already playing. */
+export const setButtonSoundsEnabled = (enabled: boolean): void => {
+  soundsEnabled = enabled;
+  if (enabled) return;
+  for (const sounds of allButtonSounds) sounds.silence();
+};
+
 const preload = (
   sounds: ButtonSounds,
   url: string,
@@ -103,25 +138,13 @@ export const preloadButtonSounds = (): void => {
   preload(gridSounds, gridSoundUrl, GRID_SAMPLE_COUNT);
   preload(rackSounds, rackSoundUrl, RACK_SAMPLE_COUNT);
   preload(opponentSounds, opponentSoundUrl, OPPONENT_SAMPLE_COUNT);
-  preload(
-    opponentRackSounds,
-    opponentRackSoundUrl,
-    OPPONENT_RACK_SAMPLE_COUNT
-  );
-  preload(
-    playerLetterSounds,
-    playerLetterSoundUrl,
-    PLAYER_LETTER_SAMPLE_COUNT
-  );
+  preload(opponentRackSounds, opponentRackSoundUrl, OPPONENT_RACK_SAMPLE_COUNT);
+  preload(playerLetterSounds, playerLetterSoundUrl, PLAYER_LETTER_SAMPLE_COUNT);
   preload(playerWordSounds, playerWordSoundUrl, PLAYER_WORD_SAMPLE_COUNT);
   preload(
     opponentLetterSounds,
     opponentLetterSoundUrl,
     OPPONENT_LETTER_SAMPLE_COUNT
   );
-  preload(
-    opponentWordSounds,
-    opponentWordSoundUrl,
-    OPPONENT_WORD_SAMPLE_COUNT
-  );
+  preload(opponentWordSounds, opponentWordSoundUrl, OPPONENT_WORD_SAMPLE_COUNT);
 };

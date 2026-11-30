@@ -19,6 +19,7 @@ import {
 import { RacePanel } from './components/RacePanel';
 import { Alert, BrandMark, Button, Card } from './components/ui';
 import { useGame } from './hooks/useGame';
+import { useGameSounds } from './hooks/useGameSounds';
 import { useScrollToTop } from './hooks/useScrollToTop';
 import { formatTime } from './lib/format';
 import { preloadButtonSounds } from './services/buttonSounds';
@@ -29,6 +30,18 @@ export const App = () => {
   const game = useGame();
   const judging = game.judging;
   const showResult = game.completion !== null && judging === null;
+  const tied = game.score === game.opponent.score;
+  const playerWon = game.score > game.opponent.score;
+  const resultTone = tied ? 'tie' : playerWon ? 'win' : 'lose';
+  const resultText = tied ? 'It’s a tie!' : playerWon ? 'You win!' : 'You lose';
+  const gameId =
+    game.status === 'ready' && game.puzzle
+      ? (game.match?.id ?? `ai:${game.startedAt}`)
+      : null;
+  const { soundEnabled, toggleSound } = useGameSounds({
+    gameId,
+    resultTone: showResult ? resultTone : null,
+  });
   const matchEnded =
     game.mode === 'human' &&
     game.match !== null &&
@@ -177,10 +190,6 @@ export const App = () => {
   const rack = judging?.rack ?? game.rack;
   const score = judging?.score ?? game.score;
   const opponentScore = judging?.opponentScore ?? game.opponent.score;
-  const playerWon = game.score > game.opponent.score;
-  const tied = game.score === game.opponent.score;
-  const resultTone = tied ? 'tie' : playerWon ? 'win' : 'lose';
-  const resultText = tied ? 'It’s a tie!' : playerWon ? 'You win!' : 'You lose';
   const waitingForOpponent =
     game.mode === 'human' &&
     game.match?.status === 'active' &&
@@ -233,6 +242,8 @@ export const App = () => {
             clearSwap();
             void game.restart();
           }}
+          soundEnabled={soundEnabled}
+          onToggleSound={toggleSound}
         />
 
         <div className="flex justify-end">
