@@ -4,6 +4,7 @@ const mock = vi.hoisted(() => {
   const submissions: {
     title: string;
     postData: Record<string, unknown>;
+    subredditName?: string;
   }[] = [];
   const claims = new Map<string, string>();
 
@@ -19,6 +20,7 @@ const mock = vi.hoisted(() => {
     submitCustomPost: async (options: {
       title: string;
       postData: Record<string, unknown>;
+      subredditName?: string;
     }) => {
       submissions.push(options);
       return { id: `t3_${submissions.length}` };
@@ -87,6 +89,12 @@ describe('createPost', () => {
       name: 'My Game',
       difficulty: 'hard',
     });
+  });
+
+  it('passes an explicit subreddit name through to Reddit', async () => {
+    await createPost({ subredditName: 'playwordrush' });
+
+    expect(mock.submissions[0]?.subredditName).toBe('playwordrush');
   });
 
   it('adds a code when a chosen name is already taken', async () => {

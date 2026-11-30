@@ -55,13 +55,21 @@
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/corpus-seed"
+      },
+      {
+        "label": "Daily posts",
+        "description": "Turn automatic daily game posts on or off",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/daily-posts-toggle"
       }
     ]
   },
   "forms": {
     "postCreate": "/internal/form/post-create-submit",
     "dailyGameRegenerate": "/internal/form/daily-game-regenerate-submit",
-    "dailyGamesRegenerateAll": "/internal/form/daily-games-regenerate-all-submit"
+    "dailyGamesRegenerateAll": "/internal/form/daily-games-regenerate-all-submit",
+    "dailyPostsToggle": "/internal/form/daily-posts-toggle-submit"
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install",
@@ -72,6 +80,10 @@
       "daily-maintenance": {
         "endpoint": "/internal/scheduler/daily-maintenance",
         "cron": "0 */6 * * *"
+      },
+      "daily-post": {
+        "endpoint": "/internal/scheduler/daily-post",
+        "cron": "0 * * * *"
       },
       "daily-game-generation": {
         "endpoint": "/internal/scheduler/daily-game-generation"

@@ -15,6 +15,8 @@ const mock = vi.hoisted(() => ({
     (target: { date: string; difficulty: string }) =>
       `${target.date}:${target.difficulty}:v1`
   ),
+  loadDailyPostsEnabled: vi.fn(async () => false),
+  setDailyPostsEnabled: vi.fn(async () => undefined),
 }));
 
 vi.mock('@devvit/web/server', () => ({
@@ -43,6 +45,11 @@ vi.mock('../services/dailyGames/storage', () => ({
   gameSeed: mock.gameSeed,
 }));
 
+vi.mock('../services/dailyPosts/settings', () => ({
+  loadDailyPostsEnabled: mock.loadDailyPostsEnabled,
+  setDailyPostsEnabled: mock.setDailyPostsEnabled,
+}));
+
 import { forms } from './forms';
 import { menu } from './menu';
 
@@ -60,10 +67,18 @@ const submitAll = async (body: Record<string, unknown>) =>
     body: JSON.stringify(body),
   });
 
+const submitToggle = async (body: Record<string, unknown>) =>
+  await forms.request('/daily-posts-toggle-submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
 beforeEach(() => {
   vi.clearAllMocks();
   mock.loadDailyGame.mockResolvedValue(null);
   mock.queueCorpusSeed.mockResolvedValue(true);
+  mock.loadDailyPostsEnabled.mockResolvedValue(false);
 });
 
 afterEach(() => {
@@ -178,6 +193,42 @@ describe('daily game moderator operations', () => {
     const current = await menu.request('/corpus-seed', { method: 'POST' });
     expect(await current.json()).toEqual({
       showToast: 'Corpus v1 is already up to date.',
+    });
+  });
+});
+
+describe('daily post moderator toggle', () => {
+  it('shows the current setting in a single-field form', async () => {
+    mock.loadDailyPostsEnabled.mockResolvedValue(true);
+    const response = await menu.request('/daily-posts-toggle', {
+      method: 'POST',
+    });
+    const body = await response.json();
+    expect(body.showForm.name).toBe('dailyPostsToggle');
+    expect(body.showForm.form.fields).toHaveLength(1);
+    expect(body.showForm.form.fields[0].name).toBe('enabled');
+    expect(body.showForm.form.fields[0].defaultValue).toBe(true);
+  });
+
+  it('persists both enabled and disabled selections', async () => {
+    const enabled = await submitToggle({ enabled: [true] });
+    expect(enabled.status).toBe(200);
+    expect(mock.setDailyPostsEnabled).toHaveBeenCalledWith({}, true);
+    expect(await enabled.json()).toEqual({
+      showToast: {
+        text: 'Daily posts enabled.',
+        appearance: 'success',
+      },
+    });
+
+    const disabled = await submitToggle({ enabled: false });
+    expect(disabled.status).toBe(200);
+    expect(mock.setDailyPostsEnabled).toHaveBeenCalledWith({}, false);
+    expect(await disabled.json()).toEqual({
+      showToast: {
+        text: 'Daily posts disabled.',
+        appearance: 'success',
+      },
     });
   });
 });

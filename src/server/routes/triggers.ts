@@ -5,6 +5,7 @@ import { DEFAULT_DIFFICULTY } from '../../shared/difficulty';
 import { createPost } from '../core/post';
 import { runDailyMaintenanceWhenReady } from '../services/dailyGames/bootstrap';
 import { queueCorpusSeed } from '../services/corpus/scheduling';
+import { setDailyPostsEnabled } from '../services/dailyPosts/settings';
 
 export const triggers = new Hono();
 
@@ -15,6 +16,7 @@ triggers.post('/on-app-install', async (c) => {
       schedule: (job) => scheduler.runJob(job),
     });
     const post = await createPost({ difficulty: DEFAULT_DIFFICULTY });
+    await setDailyPostsEnabled(redis, true);
     const input = await c.req.json<OnAppInstallRequest>();
 
     return c.json<TriggerResponse>(

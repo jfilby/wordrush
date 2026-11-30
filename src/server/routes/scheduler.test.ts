@@ -17,11 +17,26 @@ const mock = vi.hoisted(() => ({
     }) => Promise<{ status: string }>
   >(async () => ({ status: 'generated' })),
   generateGame: vi.fn(() => game),
+  loadDailyPostsEnabled: vi.fn(async () => false),
+  loadDailyGame: vi.fn(async () => ({ id: 'game-1' })),
+  createPost: vi.fn(async () => ({ id: 'post-1' })),
+  runDailyPosting: vi.fn<
+    (options: {
+      gameAvailable: (date: string, difficulty: string) => Promise<boolean>;
+      post: (input: { difficulty: string }) => Promise<{ id: string }>;
+      subredditName?: string;
+    }) => Promise<{
+      created: string[];
+      skipped: unknown[];
+      failed: unknown[];
+    }>
+  >(async () => ({ created: ['post-1'], skipped: [], failed: [] })),
 }));
 
 vi.mock('@devvit/web/server', () => ({
   redis: {},
   scheduler: { runJob: mock.runJob },
+  context: { subredditName: 'playwordrush' },
 }));
 
 vi.mock('../services/corpus/store', () => ({
@@ -48,6 +63,22 @@ vi.mock('../services/generating/proceduralGame', () => ({
   generateGame: mock.generateGame,
 }));
 
+vi.mock('../core/post', () => ({
+  createPost: mock.createPost,
+}));
+
+vi.mock('../services/dailyGames/storage', () => ({
+  loadDailyGame: mock.loadDailyGame,
+}));
+
+vi.mock('../services/dailyPosts/posting', () => ({
+  runDailyPosting: mock.runDailyPosting,
+}));
+
+vi.mock('../services/dailyPosts/settings', () => ({
+  loadDailyPostsEnabled: mock.loadDailyPostsEnabled,
+}));
+
 import { schedulerRoutes } from './scheduler';
 
 const post = (path: string, data: Record<string, unknown>) =>
@@ -60,6 +91,7 @@ const post = (path: string, data: Record<string, unknown>) =>
 beforeEach(() => {
   vi.clearAllMocks();
   mock.loadManifest.mockResolvedValue({ status: 'ready', version: 1 });
+  mock.loadDailyPostsEnabled.mockResolvedValue(false);
   mock.seedBatch.mockResolvedValue({
     nextCursor: 500,
     done: false,
@@ -150,5 +182,36 @@ describe('scheduler routes', () => {
     expect(mock.generateGame).toHaveBeenCalledWith('2026-11-28', 'seed-1', {
       version: 1,
     });
+  });
+
+  it('skips daily posting while the moderator toggle is off', async () => {
+    const response = await post('/daily-post', {});
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: 'ok',
+      outcome: 'disabled',
+    });
+    expect(mock.runDailyPosting).not.toHaveBeenCalled();
+  });
+
+  it('wires daily posting to subreddit, games, and post creation', async () => {
+    mock.loadDailyPostsEnabled.mockResolvedValue(true);
+    const response = await post('/daily-post', {});
+
+    expect(response.status).toBe(200);
+    expect(mock.runDailyPosting).toHaveBeenCalledOnce();
+    const options = mock.runDailyPosting.mock.calls[0]?.[0];
+    expect(options?.subredditName).toBe('playwordrush');
+    expect(await options?.gameAvailable('2026-11-30', 'easy')).toBe(true);
+    expect(mock.loadDailyGame).toHaveBeenCalledWith(
+      {},
+      '2026-11-30',
+      'easy'
+    );
+    expect(await options?.post({ difficulty: 'easy' })).toEqual({
+      id: 'post-1',
+    });
+    expect(mock.createPost).toHaveBeenCalledWith({ difficulty: 'easy' });
   });
 });

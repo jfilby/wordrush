@@ -14,6 +14,8 @@ the post's leaderboard.
   players and generated deterministically from a curated answer/clue corpus.
 - A rolling four-date UTC horizon is generated in advance. Historical games
   remain available for 14 calendar dates.
+- New installations automatically post one game per difficulty each UTC day.
+  Moderators can turn this on or off with the **Daily posts** menu item.
 - Every post gets a name, such as `The Drowsy Cartographer`. Moderators can
   choose one at creation or leave the field blank for a generated name.
 - Crosswords with clue lists and drag-and-drop letter tiles. Each turn gives
@@ -39,7 +41,8 @@ npm run dev
 Then use the subreddit menu item **Create a new post**, enter a game name (or
 leave it blank), and pick a difficulty. New posts use the compact height; for
 posts made by older versions, the **Compact this post** menu action shrinks
-them in place.
+them in place. The **Daily posts** menu item controls automatic daily posting;
+installations upgraded from an earlier version are opted out until enabled.
 
 ## Commands
 
@@ -70,6 +73,8 @@ another date's puzzle.
 
 - Post data: `{ name, difficulty }` for new posts; older posts default to easy.
 - `wordrush:names` — hash of claimed game names, so posts never collide.
+- `posts:enabled` — moderator toggle for automatic daily posts.
+- `posts:{date}:{difficulty}` — daily post marker holding the created post ID.
 - `games:{date}:{difficulty}` — complete validated game, including its solution.
 - `games:upcoming` — sorted set of ready date/difficulty variants.
 - `games:generation:{date}:{difficulty}` and `games:lock:{date}:{difficulty}` —
@@ -100,7 +105,8 @@ placements, backtracking, and strict validation. No external AI API or secret
 is required.
 
 See `docs/daily-game-generation.md` for the four-day horizon, atomic publication
-state machine, retention, and recovery behavior. See
+state machine, retention, and recovery behavior. See `docs/daily-posts.md` for
+the hourly posting job, its idempotency markers, and the moderator toggle. See
 `docs/crossword-corpus.md` for corpus attribution, rebuilding, and updates.
 Gameplay rules remain in `docs/opponent-turns.md` and
 `docs/ai-player-heuristics.md`. Human queues, private matches, and reconnect

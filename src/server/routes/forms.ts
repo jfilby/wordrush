@@ -9,6 +9,7 @@ import {
   schedulePublishedDailyGameRegeneration,
 } from '../services/dailyGames/maintenance';
 import { gameSeed, loadDailyGame } from '../services/dailyGames/storage';
+import { setDailyPostsEnabled } from '../services/dailyPosts/settings';
 
 export const forms = new Hono();
 
@@ -110,6 +111,30 @@ forms.post('/daily-games-regenerate-all-submit', async (c) => {
     console.error(`Error queueing bulk daily game regeneration: ${error}`);
     return c.json<UiResponse>(
       { showToast: 'Could not queue bulk regeneration. Try again shortly.' },
+      400
+    );
+  }
+});
+
+type DailyPostsToggleForm = {
+  enabled?: unknown;
+};
+
+forms.post('/daily-posts-toggle-submit', async (c) => {
+  try {
+    const body = await c.req.json<DailyPostsToggleForm>().catch(() => null);
+    const enabled = firstValue(body?.enabled) === true;
+    await setDailyPostsEnabled(redis, enabled);
+    return c.json<UiResponse>({
+      showToast: {
+        text: enabled ? 'Daily posts enabled.' : 'Daily posts disabled.',
+        appearance: 'success',
+      },
+    });
+  } catch (error) {
+    console.error(`Error updating daily post settings: ${error}`);
+    return c.json<UiResponse>(
+      { showToast: 'Could not update daily post settings.' },
       400
     );
   }

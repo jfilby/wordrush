@@ -10,6 +10,7 @@ import { utcDate } from '../../shared/dailyGame';
 import { compactPost } from '../core/post';
 import { queueCorpusSeed } from '../services/corpus/scheduling';
 import { loadCorpusManifest } from '../services/corpus/store';
+import { loadDailyPostsEnabled } from '../services/dailyPosts/settings';
 
 export const menu = new Hono();
 
@@ -135,6 +136,39 @@ menu.post('/daily-games-regenerate-all', async (c) =>
     },
   })
 );
+
+menu.post('/daily-posts-toggle', async (c) => {
+  try {
+    const enabled = await loadDailyPostsEnabled(redis);
+    return c.json<UiResponse>({
+      showForm: {
+        name: 'dailyPostsToggle',
+        form: {
+          title: 'Automatic daily posts',
+          description:
+            'When enabled, one post per difficulty is created each UTC day ' +
+            'once that game is ready.',
+          fields: [
+            {
+              type: 'boolean',
+              name: 'enabled',
+              label: 'Post daily games automatically',
+              defaultValue: enabled,
+            },
+          ],
+          acceptLabel: 'Save',
+          cancelLabel: 'Cancel',
+        },
+      },
+    });
+  } catch (error) {
+    console.error(`Error loading daily post settings: ${error}`);
+    return c.json<UiResponse>(
+      { showToast: 'Could not load daily post settings.' },
+      400
+    );
+  }
+});
 
 menu.post('/post-compact', async (c) => {
   try {

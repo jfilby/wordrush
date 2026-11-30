@@ -10,6 +10,7 @@ import { claimName, uniqueName } from './name';
 export type PostInput = {
   name?: string;
   difficulty?: Difficulty;
+  subredditName?: string;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -39,6 +40,9 @@ export const createPost = async (
     title: `WordRush — ${name} (${DIFFICULTY_LABELS[difficulty]})`,
     postData: { name: name, difficulty: difficulty },
     styles: { heightPixels: 96 },
+    ...(typeof input.subredditName === 'string'
+      ? { subredditName: input.subredditName }
+      : {}),
   });
 };
 

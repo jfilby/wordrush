@@ -1,5 +1,11 @@
 import { Hono } from 'hono';
-import { redis, scheduler, type TaskRequest } from '@devvit/web/server';
+import {
+  context,
+  redis,
+  scheduler,
+  type TaskRequest,
+} from '@devvit/web/server';
+import { createPost } from '../core/post';
 import {
   loadCorpusManifest,
   loadCrosswordCorpus,
@@ -10,7 +16,10 @@ import {
 import { runDailyMaintenanceWhenReady } from '../services/dailyGames/bootstrap';
 import { generateDailyGame } from '../services/dailyGames/generation';
 import { runDailyMaintenance } from '../services/dailyGames/maintenance';
+import { loadDailyGame } from '../services/dailyGames/storage';
 import { parseDailyGameTaskData } from '../services/dailyGames/types';
+import { runDailyPosting } from '../services/dailyPosts/posting';
+import { loadDailyPostsEnabled } from '../services/dailyPosts/settings';
 import { generateGame } from '../services/generating/proceduralGame';
 import { isRecord } from '../../shared/dailyGame';
 
@@ -93,6 +102,28 @@ schedulerRoutes.post('/daily-maintenance', async (c) => {
     return c.json({ status: 'ok', ...result });
   } catch (error) {
     console.error('Daily game maintenance failed', error);
+    return c.json({ status: 'error' }, 500);
+  }
+});
+
+schedulerRoutes.post('/daily-post', async (c) => {
+  try {
+    if (!(await loadDailyPostsEnabled(redis))) {
+      return c.json({ status: 'ok', outcome: 'disabled' });
+    }
+    const result = await runDailyPosting({
+      store: redis,
+      gameAvailable: async (date, difficulty) =>
+        (await loadDailyGame(redis, date, difficulty)) !== null,
+      post: (input) => createPost(input),
+      subredditName: context.subredditName,
+    });
+    if (result.created.length > 0 || result.failed.length > 0) {
+      console.info('Daily posts', result);
+    }
+    return c.json({ status: 'ok', ...result });
+  } catch (error) {
+    console.error('Daily posting failed', error);
     return c.json({ status: 'error' }, 500);
   }
 });
