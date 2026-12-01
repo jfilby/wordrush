@@ -644,13 +644,13 @@ describe('generateDailyGame', () => {
     });
   });
 
-  it('marks publication WATCH conflicts as retryable failures', async () => {
+  it('retries a publication WATCH conflict with a fresh seed', async () => {
     const redis = createMemoryRedis(NOW);
     const outcome = await generateDailyGame({
       store: redis.store,
       target: TARGET,
       now: () => NOW,
-      generate: async () => {
+      generate: async (_date, seed) => {
         redis.setBeforeExec(async () => {
           redis.clearBeforeExec();
           await redis.store.zAdd(UPCOMING_KEY, {
@@ -658,7 +658,42 @@ describe('generateDailyGame', () => {
             score: NOW,
           });
         });
-        return validGame;
+        return makeGame(TARGET, { seed });
+      },
+    });
+
+    expect(outcome).toEqual({
+      status: 'generated',
+      game: makeGame(TARGET, {
+        seed: `${gameSeed(TARGET)}:retry:1`,
+      }),
+    });
+    expect(
+      await loadDailyGame(redis.store, TARGET.date, TARGET.difficulty)
+    ).not.toBeNull();
+    expect(await loadGenerationState(redis.store, TARGET)).toMatchObject({
+      status: 'ready',
+      attempts: 1,
+    });
+    expect(
+      redis.read(generationLockKey(TARGET.date, TARGET.difficulty))
+    ).toBeUndefined();
+  });
+
+  it('fails after three publication conflicts', async () => {
+    const redis = createMemoryRedis(NOW);
+    const outcome = await generateDailyGame({
+      store: redis.store,
+      target: TARGET,
+      now: () => NOW,
+      generate: async (_date, seed) => {
+        redis.setBeforeExec(async () => {
+          await redis.store.zAdd(UPCOMING_KEY, {
+            member: `concurrent:${seed}`,
+            score: NOW,
+          });
+        });
+        return makeGame(TARGET, { seed });
       },
     });
 

@@ -7,7 +7,9 @@ const mock = vi.hoisted(() => ({
   runJob: vi.fn(async () => 'job-1'),
   seedBatch: vi.fn(async () => ({ nextCursor: 500, done: false, changed: 1 })),
   loadCorpus: vi.fn(async () => ({ version: 1 })),
-  loadManifest: vi.fn(async () => ({ status: 'ready', version: 1 })),
+  loadManifest: vi.fn<() => Promise<{ status: string; version: number }>>(
+    async () => ({ status: 'ready', version: 1 })
+  ),
   loadSeed: vi.fn(() => []),
   bootstrap: vi.fn(async () => ({ scheduled: 0, failed: 0, removed: 0 })),
   maintenance: vi.fn(async () => ({ scheduled: 0, failed: 0, removed: 0 })),
@@ -19,6 +21,11 @@ const mock = vi.hoisted(() => ({
   generateGame: vi.fn(() => game),
   loadDailyPostsEnabled: vi.fn(async () => false),
   loadDailyGame: vi.fn(async () => ({ id: 'game-1' })),
+  recentlyUsed: vi.fn(async () => new Set<string>()),
+  gameSeed: vi.fn(
+    (target: { date: string; difficulty: string }) =>
+      `${target.date}:${target.difficulty}:v3`
+  ),
   createPost: vi.fn(async () => ({ id: 'post-1' })),
   runDailyPosting: vi.fn<
     (options: {
@@ -69,6 +76,8 @@ vi.mock('../core/post', () => ({
 
 vi.mock('../services/dailyGames/storage', () => ({
   loadDailyGame: mock.loadDailyGame,
+  recentlyUsedAnswers: mock.recentlyUsed,
+  gameSeed: mock.gameSeed,
 }));
 
 vi.mock('../services/dailyPosts/posting', () => ({
@@ -179,9 +188,75 @@ describe('scheduler routes', () => {
     });
     expect(response.status).toBe(200);
     expect(mock.loadCorpus).toHaveBeenCalledOnce();
-    expect(mock.generateGame).toHaveBeenCalledWith('2026-11-28', 'seed-1', {
-      version: 1,
+    expect(mock.generateGame).toHaveBeenCalledWith(
+      '2026-11-28',
+      'seed-1',
+      { version: 1 },
+      new Set()
+    );
+    expect(mock.recentlyUsed).toHaveBeenCalledWith(
+      {},
+      { date: '2026-11-28', difficulty: 'easy' }
+    );
+  });
+
+  it('rebuilds one date per chained job', async () => {
+    const data = {
+      dates: ['2026-11-28', '2026-11-29'],
+      index: 0,
+      batch: 'batch-1',
+    };
+    const response = await post('/daily-games-rebuild', data);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: 'ok',
+      outcome: 'rebuilt',
+      date: '2026-11-28',
+      generated: 3,
+      failed: 0,
     });
+    expect(mock.generateDaily).toHaveBeenCalledTimes(3);
+    expect(mock.runJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'daily-games-rebuild',
+        data: { ...data, index: 1 },
+      })
+    );
+  });
+
+  it('rejects an invalid rebuild job', async () => {
+    const response = await post('/daily-games-rebuild', {
+      dates: ['2026-11-28'],
+      index: 1,
+      batch: 'batch-1',
+    });
+
+    expect(response.status).toBe(400);
+    expect(mock.generateDaily).not.toHaveBeenCalled();
+  });
+
+  it('defers a rebuild while the corpus is not ready', async () => {
+    mock.loadManifest.mockResolvedValue({ status: 'seeding', version: 1 });
+    const data = {
+      dates: ['2026-11-28'],
+      index: 0,
+      batch: 'batch-1',
+    };
+    const response = await post('/daily-games-rebuild', data);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: 'ok',
+      outcome: 'deferred',
+    });
+    expect(mock.generateDaily).not.toHaveBeenCalled();
+    expect(mock.runJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'daily-games-rebuild',
+        data,
+      })
+    );
   });
 
   it('skips daily posting while the moderator toggle is off', async () => {
@@ -204,11 +279,7 @@ describe('scheduler routes', () => {
     const options = mock.runDailyPosting.mock.calls[0]?.[0];
     expect(options?.subredditName).toBe('playwordrush');
     expect(await options?.gameAvailable('2026-11-30', 'easy')).toBe(true);
-    expect(mock.loadDailyGame).toHaveBeenCalledWith(
-      {},
-      '2026-11-30',
-      'easy'
-    );
+    expect(mock.loadDailyGame).toHaveBeenCalledWith({}, '2026-11-30', 'easy');
     expect(await options?.post({ difficulty: 'easy' })).toEqual({
       id: 'post-1',
     });

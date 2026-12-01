@@ -306,13 +306,15 @@ const createCandidateIndex = (
   corpus: NormalizedCorpus,
   difficulty: Difficulty,
   pattern: PatternInfo,
-  hash: number
+  hash: number,
+  excludedAnswers: ReadonlySet<string>
 ): CandidateIndex => {
   const lengths = new Set(pattern.slots.map((slot) => slot.length));
   const byLength = new Map<number, Word[]>();
   for (const length of [...lengths].sort((a, b) => a - b)) {
     const words: Word[] = [];
     for (const answer of corpus.byLength.get(length) ?? []) {
+      if (excludedAnswers.has(answer)) continue;
       const entry = corpus.entries.get(answer);
       if (entry === undefined || !answerFitsDifficulty(entry, difficulty)) {
         continue;
@@ -847,7 +849,8 @@ const difficultyFor = (seed: string, hash: number): Difficulty => {
 export const generateGame = (
   date: string,
   seed: string,
-  corpus: CrosswordCorpus
+  corpus: CrosswordCorpus,
+  excludedAnswers: ReadonlySet<string> = new Set()
 ): DailyGame => {
   if (!isUtcDate(date)) throw new Error(`Invalid UTC date: ${date}`);
   if (seed.trim() === '') throw new Error('Generation seed must not be blank');
@@ -864,7 +867,13 @@ export const generateGame = (
 
   for (let restart = 0; restart < MAX_RESTARTS; restart += 1) {
     const pattern = createPatternInfo(difficulty, hash + restart);
-    const index = createCandidateIndex(normalized, difficulty, pattern, hash);
+    const index = createCandidateIndex(
+      normalized,
+      difficulty,
+      pattern,
+      hash,
+      excludedAnswers
+    );
     const centralSlot =
       pattern.centralSlots[
         fnv1a(`${hash}:${restart}:slot`) % pattern.centralSlots.length

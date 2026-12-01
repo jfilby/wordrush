@@ -51,6 +51,13 @@
         "endpoint": "/internal/menu/daily-games-regenerate-all"
       },
       {
+        "label": "Wipe and rebuild all daily games",
+        "description": "Delete retained and upcoming games, then rebuild them without repeating entries",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/daily-games-rebuild"
+      },
+      {
         "label": "Seed crossword corpus",
         "description": "Idempotently seed or repair the answer and clue corpus",
         "location": "subreddit",
@@ -70,6 +77,7 @@
     "postCreate": "/internal/form/post-create-submit",
     "dailyGameRegenerate": "/internal/form/daily-game-regenerate-submit",
     "dailyGamesRegenerateAll": "/internal/form/daily-games-regenerate-all-submit",
+    "dailyGamesRebuild": "/internal/form/daily-games-rebuild-submit",
     "dailyPostsToggle": "/internal/form/daily-posts-toggle-submit"
   },
   "triggers": {
@@ -88,6 +96,9 @@
       },
       "daily-game-generation": {
         "endpoint": "/internal/scheduler/daily-game-generation"
+      },
+      "daily-games-rebuild": {
+        "endpoint": "/internal/scheduler/daily-games-rebuild"
       },
       "corpus-seed": {
         "endpoint": "/internal/scheduler/corpus-seed"

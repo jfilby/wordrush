@@ -17,6 +17,7 @@ import {
 } from './storage';
 
 export const GENERATION_TIMEOUT_MS = 25_000;
+const MAX_PUBLISH_ATTEMPTS = 3;
 
 export type GenerationOutcome =
   | { status: 'generated'; game: DailyGame }
@@ -95,27 +96,30 @@ export const generateDailyGame = async (
 
     const state = await markGenerating(store, target, token, now());
     if (state === null) return { status: 'locked' };
-    const candidate = validateCandidate(
-      await withTimeout(options.generate(target.date, seed)),
-      target,
-      seed
-    );
+    for (let attempt = 0; attempt < MAX_PUBLISH_ATTEMPTS; attempt += 1) {
+      const attemptSeed = attempt === 0 ? seed : `${seed}:retry:${attempt}`;
+      const candidate = validateCandidate(
+        await withTimeout(options.generate(target.date, attemptSeed)),
+        target,
+        attemptSeed
+      );
 
-    publishing = true;
-    const result = await publishDailyGame(store, candidate, token, now());
-    if (result === 'published') {
-      console.info('Daily game generated', {
-        date: target.date,
-        difficulty: target.difficulty,
-        version: candidate.version,
-      });
-      return { status: 'generated', game: candidate };
-    }
+      publishing = true;
+      const result = await publishDailyGame(store, candidate, token, now());
+      if (result === 'published') {
+        console.info('Daily game generated', {
+          date: target.date,
+          difficulty: target.difficulty,
+          version: candidate.version,
+        });
+        return { status: 'generated', game: candidate };
+      }
 
-    const winner = await loadDailyGame(store, target.date, target.difficulty);
-    if (winner !== null) {
-      await releaseGenerationLock(store, target, token);
-      return { status: 'exists', game: winner };
+      const winner = await loadDailyGame(store, target.date, target.difficulty);
+      if (winner !== null) {
+        await releaseGenerationLock(store, target, token);
+        return { status: 'exists', game: winner };
+      }
     }
     throw new Error('Game publication conflicted');
   } catch (error) {

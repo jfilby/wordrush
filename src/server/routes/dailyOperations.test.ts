@@ -3,12 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mock = vi.hoisted(() => ({
   runJob: vi.fn(async () => 'job-1'),
   queueCorpusSeed: vi.fn(async () => true),
-  loadManifest: vi.fn(async () => ({ version: 1 })),
+  loadManifest: vi.fn<() => Promise<{ status: string; version: number }>>(
+    async () => ({ status: 'ready', version: 1 })
+  ),
   scheduleDailyGame: vi.fn(async () => undefined),
   schedulePublishedDailyGameRegeneration: vi.fn(async () => ({
     dates: 2,
     scheduled: 6,
     failed: 0,
+  })),
+  scheduleDailyGamesRebuild: vi.fn(async () => ({
+    dates: 17,
+    cleared: 51,
   })),
   loadDailyGame: vi.fn<() => Promise<{ id: string } | null>>(async () => null),
   gameSeed: vi.fn(
@@ -38,6 +44,7 @@ vi.mock('../services/dailyGames/maintenance', () => ({
   scheduleDailyGame: mock.scheduleDailyGame,
   schedulePublishedDailyGameRegeneration:
     mock.schedulePublishedDailyGameRegeneration,
+  scheduleDailyGamesRebuild: mock.scheduleDailyGamesRebuild,
 }));
 
 vi.mock('../services/dailyGames/storage', () => ({
@@ -62,6 +69,13 @@ const submit = async (body: Record<string, unknown>) =>
 
 const submitAll = async (body: Record<string, unknown>) =>
   await forms.request('/daily-games-regenerate-all-submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+const submitRebuild = async (body: Record<string, unknown>) =>
+  await forms.request('/daily-games-rebuild-submit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -181,6 +195,41 @@ describe('daily game moderator operations', () => {
     expect(await response.json()).toEqual({
       showToast: 'No retained published games were found.',
     });
+  });
+
+  it('wipes and rebuilds all games after confirmation', async () => {
+    const form = await menu.request('/daily-games-rebuild', { method: 'POST' });
+    const formBody = await form.json();
+    expect(
+      formBody.showForm.form.fields.map((field: { name: string }) => {
+        return field.name;
+      })
+    ).toEqual(['confirm']);
+
+    const rejected = await submitRebuild({ confirm: false });
+    expect(rejected.status).toBe(400);
+    expect(mock.scheduleDailyGamesRebuild).not.toHaveBeenCalled();
+
+    const response = await submitRebuild({ confirm: true });
+    expect(response.status).toBe(200);
+    expect(mock.scheduleDailyGamesRebuild).toHaveBeenCalledWith({
+      store: {},
+      schedule: expect.any(Function),
+    });
+    expect(await response.json()).toEqual({
+      showToast: {
+        text: 'Cleared 51 games. Rebuilding 17 dates, starting with today.',
+        appearance: 'success',
+      },
+    });
+  });
+
+  it('refuses to rebuild until the corpus is ready', async () => {
+    mock.loadManifest.mockResolvedValue({ status: 'seeding', version: 1 });
+    const response = await submitRebuild({ confirm: true });
+
+    expect(response.status).toBe(400);
+    expect(mock.scheduleDailyGamesRebuild).not.toHaveBeenCalled();
   });
 
   it('queues corpus seeding and reports an already current corpus', async () => {

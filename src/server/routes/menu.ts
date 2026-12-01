@@ -137,6 +137,31 @@ menu.post('/daily-games-regenerate-all', async (c) =>
   })
 );
 
+menu.post('/daily-games-rebuild', async (c) =>
+  c.json<UiResponse>({
+    showForm: {
+      name: 'dailyGamesRebuild',
+      form: {
+        title: 'Wipe and rebuild all daily games?',
+        description:
+          'Deletes all 14 retained dates and 3 upcoming dates, resets their ' +
+          'progress and leaderboards, then rebuilds every game without ' +
+          'repeating an entry for 10 days. This cannot be undone.',
+        fields: [
+          {
+            type: 'boolean',
+            name: 'confirm',
+            label: 'Wipe and rebuild all retained and upcoming games',
+            defaultValue: false,
+          },
+        ],
+        acceptLabel: 'Wipe and rebuild',
+        cancelLabel: 'Cancel',
+      },
+    },
+  })
+);
+
 menu.post('/daily-posts-toggle', async (c) => {
   try {
     const enabled = await loadDailyPostsEnabled(redis);

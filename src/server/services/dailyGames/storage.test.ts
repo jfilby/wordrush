@@ -32,12 +32,14 @@ import {
   REGISTRY_KEY,
   UPCOMING_KEY,
   acquireGenerationLock,
+  clearAllDailyGames,
   flagRecovery,
   gameSeed,
   isRetainedDate,
   markGenerating,
   publishDailyGame,
   publishedDailyGameTargets,
+  recentlyUsedAnswers,
   releaseGenerationLock,
   type DailyGameRedis,
 } from './storage';
@@ -474,16 +476,8 @@ describe('daily game publication', () => {
     redis.zAdd(UPCOMING_KEY, { member: 'other:easy', score: NOW - 1 });
     const lbDay = aiDayKey(TARGET.date, TARGET.difficulty);
     const lbPlayers = aiPlayersKey(TARGET.date, TARGET.difficulty);
-    const lbResult = aiResultKey(
-      TARGET.date,
-      TARGET.difficulty,
-      'cara'
-    );
-    const lbFirst = aiFirstOpenKey(
-      TARGET.date,
-      TARGET.difficulty,
-      'cara'
-    );
+    const lbResult = aiResultKey(TARGET.date, TARGET.difficulty, 'cara');
+    const lbFirst = aiFirstOpenKey(TARGET.date, TARGET.difficulty, 'cara');
     redis.zAdd(lbDay, { member: 'old-winner', score: 0 });
     redis.zAdd(lbPlayers, { member: 'cara', score: 0 });
     redis.write(lbResult, '{"old":true}');
@@ -568,6 +562,119 @@ describe('daily game publication', () => {
     expect(redis.zRange(UPCOMING_KEY, 0, -1, { by: 'rank' })).toEqual([
       { member: 'concurrent:easy', score: NOW },
     ]);
+  });
+});
+
+describe('entry reuse', () => {
+  it('collects answers from other games in the 10-day window', async () => {
+    const redis = createMemoryRedis(NOW);
+    const near: DailyGameTarget = { date: '2026-11-27', difficulty: 'hard' };
+    const boundary: DailyGameTarget = {
+      date: '2026-11-18',
+      difficulty: 'medium',
+    };
+    const outside: DailyGameTarget = {
+      date: '2026-11-17',
+      difficulty: 'easy',
+    };
+    const write = (target: DailyGameTarget, letter: string): void => {
+      redis.write(
+        dailyGameKey(target.date, target.difficulty),
+        JSON.stringify(makeGame(target, { letter }))
+      );
+    };
+    write(TARGET, 'A');
+    write(near, 'B');
+    write(boundary, 'C');
+    write(outside, 'D');
+
+    const used = await recentlyUsedAnswers(redis.store, TARGET);
+
+    expect(used.has('B'.repeat(GRID_SIZES.hard))).toBe(true);
+    expect(used.has('C'.repeat(GRID_SIZES.medium))).toBe(true);
+    expect(used.has('D'.repeat(GRID_SIZES.easy))).toBe(false);
+    expect(used.has('A'.repeat(GRID_SIZES.easy))).toBe(false);
+  });
+
+  it('rejects a candidate that repeats a nearby answer', async () => {
+    const redis = createMemoryRedis(NOW);
+    const token = await prepareGenerating(redis, NOW);
+    const near: DailyGameTarget = { date: '2026-11-27', difficulty: 'easy' };
+    redis.write(
+      dailyGameKey(near.date, near.difficulty),
+      JSON.stringify(makeGame(near, { letter: 'A' }))
+    );
+
+    const result = await publishDailyGame(
+      redis.store,
+      makeGame(TARGET, { letter: 'A' }),
+      token,
+      NOW + 500
+    );
+
+    expect(result).toBe('conflict');
+    expect(redis.read(dailyGameKey(TARGET.date, TARGET.difficulty))).toBe(
+      undefined
+    );
+    expect(redis.read(generationLockKey(TARGET.date, TARGET.difficulty))).toBe(
+      token
+    );
+  });
+
+  it('lets a replacement reuse answers from the game it replaces', async () => {
+    const redis = createMemoryRedis(NOW);
+    const token = await prepareGenerating(redis, NOW);
+    redis.write(
+      dailyGameKey(TARGET.date, TARGET.difficulty),
+      JSON.stringify(makeGame(TARGET, { letter: 'A' }))
+    );
+
+    const result = await publishDailyGame(
+      redis.store,
+      makeGame(TARGET, { letter: 'A' }),
+      token,
+      NOW + 500
+    );
+
+    expect(result).toBe('published');
+  });
+});
+
+describe('clearAllDailyGames', () => {
+  it('removes retained and upcoming games with their state', async () => {
+    const redis = createMemoryRedis(NOW);
+    const targets: DailyGameTarget[] = [
+      { date: '2026-11-28', difficulty: 'easy' },
+      { date: '2026-11-15', difficulty: 'hard' },
+      { date: '2026-12-01', difficulty: 'medium' },
+    ];
+    for (const target of targets) {
+      redis.write(
+        dailyGameKey(target.date, target.difficulty),
+        JSON.stringify(makeGame(target))
+      );
+      redis.write(statePrefix(target) + ':board', 'old-state');
+      const member = dailyGameMember(target.date, target.difficulty);
+      redis.zAdd(UPCOMING_KEY, { member, score: utcDayStart(target.date) });
+      redis.zAdd(REGISTRY_KEY, { member, score: utcDayStart(target.date) });
+    }
+
+    const result = await clearAllDailyGames(redis.store, new Date(NOW));
+
+    expect(result).toEqual({ targets: 51, cleared: 51 });
+    for (const target of targets) {
+      expect(
+        redis.read(dailyGameKey(target.date, target.difficulty))
+      ).toBeUndefined();
+      expect(redis.read(statePrefix(target) + ':board')).toBeUndefined();
+      const member = dailyGameMember(target.date, target.difficulty);
+      expect(
+        redis.zRange(UPCOMING_KEY, 0, -1, { by: 'rank' })
+      ).not.toContainEqual(expect.objectContaining({ member }));
+      expect(
+        redis.zRange(REGISTRY_KEY, 0, -1, { by: 'rank' })
+      ).not.toContainEqual(expect.objectContaining({ member }));
+    }
   });
 });
 

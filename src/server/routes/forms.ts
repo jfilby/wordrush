@@ -4,8 +4,10 @@ import { context, redis, scheduler } from '@devvit/web/server';
 import { isUtcDate } from '../../shared/dailyGame';
 import { DEFAULT_DIFFICULTY, isDifficulty } from '../../shared/difficulty';
 import { createPost } from '../core/post';
+import { loadCorpusManifest } from '../services/corpus/store';
 import {
   scheduleDailyGame,
+  scheduleDailyGamesRebuild,
   schedulePublishedDailyGameRegeneration,
 } from '../services/dailyGames/maintenance';
 import { gameSeed, loadDailyGame } from '../services/dailyGames/storage';
@@ -119,6 +121,50 @@ forms.post('/daily-games-regenerate-all-submit', async (c) => {
 type DailyPostsToggleForm = {
   enabled?: unknown;
 };
+
+type RebuildAllDailyGamesForm = {
+  confirm?: unknown;
+};
+
+forms.post('/daily-games-rebuild-submit', async (c) => {
+  try {
+    const body = await c.req.json<RebuildAllDailyGamesForm>().catch(() => null);
+    if (firstValue(body?.confirm) !== true) {
+      return c.json<UiResponse>(
+        {
+          showToast:
+            'Confirm that every daily game should be wiped and rebuilt.',
+        },
+        400
+      );
+    }
+    const manifest = await loadCorpusManifest(redis);
+    if (manifest?.status !== 'ready') {
+      return c.json<UiResponse>(
+        { showToast: 'The crossword corpus is not ready yet. Seed it first.' },
+        400
+      );
+    }
+    const result = await scheduleDailyGamesRebuild({
+      store: redis,
+      schedule: (job) => scheduler.runJob(job),
+    });
+    return c.json<UiResponse>({
+      showToast: {
+        text:
+          `Cleared ${result.cleared} games. Rebuilding ${result.dates} ` +
+          'dates, starting with today.',
+        appearance: 'success',
+      },
+    });
+  } catch (error) {
+    console.error(`Error rebuilding daily games: ${error}`);
+    return c.json<UiResponse>(
+      { showToast: 'Could not start the rebuild. Try again shortly.' },
+      400
+    );
+  }
+});
 
 forms.post('/daily-posts-toggle-submit', async (c) => {
   try {

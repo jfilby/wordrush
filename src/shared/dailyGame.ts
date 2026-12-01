@@ -13,9 +13,12 @@ import {
 } from './difficulty';
 
 /** Bump when the generation rules change in a incompatible way. */
-export const DAILY_GAME_VERSION = 2;
+export const DAILY_GAME_VERSION = 3;
 export const GENERATION_HORIZON_DAYS = 3;
 export const RETENTION_DAYS = 14;
+
+/** An answer is unavailable to games dated within this many days. */
+export const ENTRY_REUSE_DAYS = 10;
 
 export type DailyGame = {
   id: string;
@@ -88,11 +91,36 @@ export const generationHorizon = (now: Date = new Date()): string[] => {
 export const retentionStart = (now: Date = new Date()): string =>
   addUtcDate(utcDate(now), -(RETENTION_DAYS - 1));
 
+/** The 14 retained dates plus the three future horizon dates. */
+export const rebuildDates = (now: Date = new Date()): string[] => {
+  const start = retentionStart(now);
+  return Array.from(
+    { length: RETENTION_DAYS + GENERATION_HORIZON_DAYS },
+    (_, index) => addUtcDate(start, index)
+  );
+};
+
+/** Dates whose games may not share an answer with a game on `date`. */
+export const entryReuseDates = (date: string): string[] => {
+  if (!isUtcDate(date)) throw new Error(`Invalid UTC date: ${date}`);
+  return Array.from({ length: ENTRY_REUSE_DAYS * 2 + 1 }, (_, index) =>
+    addUtcDate(date, index - ENTRY_REUSE_DAYS)
+  );
+};
+
 export const dailyGameId = (date: string, difficulty: Difficulty): string =>
   `wordrush-${date}-${difficulty}`;
 
 export const dailyGameMember = (date: string, difficulty: Difficulty): string =>
   `${date}:${difficulty}`;
+
+/** The answers placed in a game, for reuse checks. */
+export const dailyGameAnswers = (game: DailyGame): string[] =>
+  game.crossword.entries.map((entry) =>
+    entry.cells
+      .map((cell) => game.solution[cell.row]?.[cell.col] ?? '')
+      .join('')
+  );
 
 export const parseDailyGameMember = (
   value: unknown

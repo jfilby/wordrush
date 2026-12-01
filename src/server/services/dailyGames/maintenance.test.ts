@@ -14,6 +14,7 @@ import {
   dailyGameTargets,
   generationKey,
   generationLockKey,
+  rebuildDates,
   utcDayStart,
   type DailyGame,
   type DailyGameTarget,
@@ -21,9 +22,11 @@ import {
 } from '../../../shared/dailyGame';
 import { DIFFICULTIES, GRID_SIZES } from '../../../shared/difficulty';
 import {
+  BULK_REBUILD_LOCK_KEY,
   BULK_REGENERATION_LOCK_KEY,
   runDailyMaintenance,
   scheduleDailyGame,
+  scheduleDailyGamesRebuild,
   schedulePublishedDailyGameRegeneration,
   type ScheduleDailyJob,
 } from './maintenance';
@@ -725,6 +728,59 @@ describe('schedulePublishedDailyGameRegeneration', () => {
     ).resolves.toEqual({ dates: 0, scheduled: 0, failed: 0 });
     expect(schedule).not.toHaveBeenCalled();
     expect(await redis.store.get(BULK_REGENERATION_LOCK_KEY)).toBeUndefined();
+  });
+});
+
+describe('scheduleDailyGamesRebuild', () => {
+  it('wipes all 17 dates and rebuilds today first', async () => {
+    const redis = createMemoryRedis(NOW);
+    const seeded: DailyGameTarget[] = [
+      { date: '2026-11-28', difficulty: 'easy' },
+      { date: '2026-11-15', difficulty: 'hard' },
+      { date: '2026-12-01', difficulty: 'medium' },
+    ];
+    for (const target of seeded) seedStoredTarget(redis, target);
+    const jobs: Parameters<ScheduleDailyJob>[0][] = [];
+
+    const result = await scheduleDailyGamesRebuild({
+      store: redis.store,
+      schedule: async (job) => {
+        jobs.push(job);
+        return 'job-1';
+      },
+      now: NOW_DATE,
+    });
+
+    const dates = rebuildDates(NOW_DATE);
+    const ordered = [
+      '2026-11-28',
+      ...dates.filter((date) => date > '2026-11-28'),
+      ...dates.filter((date) => date < '2026-11-28').reverse(),
+    ];
+    expect(result).toEqual({ dates: 17, cleared: 51 });
+    expect(jobs).toEqual([
+      {
+        name: 'daily-games-rebuild',
+        data: { dates: ordered, index: 0, batch: `${NOW}` },
+        runAt: new Date(NOW + 1000),
+      },
+    ]);
+    for (const target of seeded) expectTargetStored(redis, target, false);
+    expect(await redis.store.get(BULK_REBUILD_LOCK_KEY)).toBe('active');
+  });
+
+  it('refuses a second rebuild while the lock is held', async () => {
+    const redis = createMemoryRedis(NOW);
+    const options = {
+      store: redis.store,
+      schedule: async () => 'job-1',
+      now: NOW_DATE,
+    };
+
+    await scheduleDailyGamesRebuild(options);
+    await expect(scheduleDailyGamesRebuild(options)).rejects.toThrow(
+      'already queued'
+    );
   });
 });
 

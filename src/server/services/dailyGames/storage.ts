@@ -3,9 +3,11 @@ import type { RedisClient, TxClientLike } from '@devvit/web/server';
 import {
   DAILY_GAME_VERSION,
   addUtcDate,
+  dailyGameAnswers,
   dailyGameId,
   dailyGameKey,
   dailyGameMember,
+  entryReuseDates,
   generationKey,
   generationLockKey,
   generationHorizon,
@@ -14,6 +16,7 @@ import {
   parseDailyGame,
   parseDailyGameMember,
   parseGenerationState,
+  rebuildDates,
   retentionStart,
   utcDate,
   utcDayStart,
@@ -142,6 +145,36 @@ export const loadDailyGame = async (
   difficulty: Difficulty
 ): Promise<DailyGame | null> =>
   parseDailyGame(await store.get(dailyGameKey(date, difficulty)));
+
+/** Every other variant whose answers are unavailable to `target`. */
+const nearbyGameKeys = (target: DailyGameTarget): string[] => {
+  const own = dailyGameKey(target.date, target.difficulty);
+  return entryReuseDates(target.date)
+    .flatMap((date) =>
+      DIFFICULTIES.map((difficulty) => dailyGameKey(date, difficulty))
+    )
+    .filter((key) => key !== own);
+};
+
+const answersIn = async (
+  store: DailyGameRedis,
+  keys: readonly string[]
+): Promise<Set<string>> => {
+  const values = await store.mGet([...keys]);
+  const answers = new Set<string>();
+  for (const value of values) {
+    const game = parseDailyGame(value ?? undefined);
+    if (game === null) continue;
+    for (const answer of dailyGameAnswers(game)) answers.add(answer);
+  }
+  return answers;
+};
+
+/** Answers used by games in the 10-day reuse window, excluding the target. */
+export const recentlyUsedAnswers = async (
+  store: DailyGameRedis,
+  target: DailyGameTarget
+): Promise<ReadonlySet<string>> => answersIn(store, nearbyGameKeys(target));
 
 export const loadGenerationState = async (
   store: DailyGameRedis,
@@ -272,11 +305,7 @@ export const publishDailyGame = async (
   const prefix = statePrefix(target);
   const players = unique([
     ...(await store.hKeys(`${prefix}:players`)),
-    ...(await aiLeaderboardPlayerIds(
-      store,
-      target.date,
-      target.difficulty
-    )),
+    ...(await aiLeaderboardPlayerIds(store, target.date, target.difficulty)),
   ]);
   const resetKeys = unique([
     ...stateKeys(target, players),
@@ -297,7 +326,9 @@ export const publishDailyGame = async (
   };
   const tx = await watchOwnedLock(store, target, token);
   if (tx === null) return 'conflict';
+  const nearbyKeys = nearbyGameKeys(target);
   await tx.watch(
+    ...nearbyKeys,
     gameKey,
     statusKey,
     UPCOMING_KEY,
@@ -305,6 +336,12 @@ export const publishDailyGame = async (
     RECOVERY_KEY,
     ...resetKeys
   );
+  const used = await answersIn(store, nearbyKeys);
+  // WATCH makes the reuse check atomic with the publish.
+  if (dailyGameAnswers(game).some((answer) => used.has(answer))) {
+    await tx.unwatch();
+    return 'conflict';
+  }
   await tx.multi();
   if (resetKeys.length > 0) await tx.del(...resetKeys);
   await tx.set(gameKey, JSON.stringify(game));
@@ -392,6 +429,44 @@ export const recoverableTargets = async (
     const target = parseDailyGameMember(row.member);
     return target !== null && target.date === today ? [target] : [];
   });
+};
+
+/** Deletes all retained and upcoming games, their status, and player state. */
+export const clearAllDailyGames = async (
+  store: DailyGameRedis,
+  now: Date
+): Promise<{ targets: number; cleared: number }> => {
+  const targets = rebuildDates(now).flatMap((date) =>
+    DIFFICULTIES.map((difficulty) => ({ date, difficulty }))
+  );
+  let cleared = 0;
+  for (const target of targets) {
+    const prefix = statePrefix(target);
+    const players = unique([
+      ...(await store.hKeys(`${prefix}:players`)),
+      ...(await aiLeaderboardPlayerIds(store, target.date, target.difficulty)),
+    ]);
+    const keys = unique([
+      dailyGameKey(target.date, target.difficulty),
+      generationKey(target.date, target.difficulty),
+      generationLockKey(target.date, target.difficulty),
+      ...stateKeys(target, players),
+      ...aiDailyLeaderboardKeys(target.date, target.difficulty, players),
+    ]);
+    const tx = await store.watch(
+      ...keys,
+      UPCOMING_KEY,
+      REGISTRY_KEY,
+      RECOVERY_KEY
+    );
+    await tx.multi();
+    await tx.del(...keys);
+    await tx.zRem(UPCOMING_KEY, [memberOf(target)]);
+    await tx.zRem(REGISTRY_KEY, [memberOf(target)]);
+    await tx.zRem(RECOVERY_KEY, [memberOf(target)]);
+    if ((await tx.exec()) !== null) cleared += 1;
+  }
+  return { targets: targets.length, cleared };
 };
 
 /** Deletes dates older than today minus 13, independently of the horizon. */

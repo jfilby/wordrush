@@ -315,6 +315,36 @@ describe('procedural generateGame', () => {
     expectValidGame(second, realCorpus, 'easy', `${DATE}:easy:v2`);
   });
 
+  it('never places an excluded answer', () => {
+    const first = generateGame(DATE, `${DATE}:easy:v1`, realCorpus);
+    const excluded = new Set(
+      first.crossword.entries.map((entry) =>
+        answerForEntry(first.crossword, entry.key)
+      )
+    );
+    const second = generateGame(DATE, `${DATE}:easy:v2`, realCorpus, excluded);
+    expectValidGame(second, realCorpus, 'easy', `${DATE}:easy:v2`);
+    const repeated = second.crossword.entries
+      .map((entry) => answerForEntry(second.crossword, entry.key))
+      .filter((answer) => excluded.has(answer));
+    expect(repeated).toEqual([]);
+  });
+
+  it('returns identical output for identical exclusions', () => {
+    const excluded = new Set(['ABOUT', 'OTHER']);
+    const seed = `${DATE}:medium:v3`;
+    const first = generateGame(DATE, seed, realCorpus, excluded);
+    const second = generateGame(DATE, seed, realCorpus, excluded);
+    expect(second).toEqual(first);
+  });
+
+  it('fails when every answer is excluded', () => {
+    const excluded = new Set(realCorpus.entries.keys());
+    expect(() =>
+      generateGame(DATE, `${DATE}:easy:v1`, realCorpus, excluded)
+    ).toThrow('Unable to generate easy crossword');
+  });
+
   it('uses hash fallback only when the seed has no variant component', () => {
     const seed = 'arbitrary-seed';
     let hash = 0x811c9dc5;

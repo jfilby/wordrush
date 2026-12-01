@@ -62,10 +62,22 @@ higher corpus version and repairs indexes in the same transaction.
 
 ## Deterministic generation
 
-`generateGame(date, seed, corpus)` is synchronous and pure. The loaded corpus
-snapshot is an explicit dependency, so the generator has no Devvit, Redis,
-network, clock, environment, or AI-provider dependency. The scheduler loads the
-corpus before calling it.
+`generateGame(date, seed, corpus, excludedAnswers)` is synchronous and pure.
+The loaded corpus snapshot and the excluded-answer set are explicit
+dependencies, so the generator has no Devvit, Redis, network, clock,
+environment, or AI-provider dependency. The scheduler loads both before
+calling it.
+
+An answer may appear in at most one daily game per 10-day window, across all
+difficulties. Every stored game dated within 10 days of the target date
+contributes its answers to the exclusion set; the target variant itself is
+excluded so a forced replacement may reuse answers from the game it replaces.
+Identical date, seed, corpus, and exclusion set still produce identical games.
+
+Publication re-reads the same window inside the watched transaction. If the
+candidate shares an answer with a game published concurrently, the publish is
+abandoned and generation retries with a fresh seed suffix and the refreshed
+exclusion set. Three attempts are made before the job records a failure.
 
 A seeded PRNG controls difficulty, layout orientation, candidate order, and
 clue choice. The constructor selects a compact standard block layout for the
@@ -73,8 +85,8 @@ tier, seeds it with a central word, and fills its across/down slots using length
 and letter indexes, minimum-remaining-values ordering, and bounded
 backtracking/restarts. It excludes duplicate answers and validates every
 intersection. `generatedAt` is UTC midnight for the game date, not the wall-clock
-generation time. Identical date, seed, and corpus version therefore produce
-identical complete games.
+generation time. Identical date, seed, corpus version, and exclusion set
+therefore produce identical complete games.
 
 Before publication, validation rebuilds the crossword and verifies:
 
@@ -102,6 +114,7 @@ the date-only key is extended with a difficulty suffix:
 | `games:{date}:{difficulty}`            | Complete validated `DailyGame` JSON, including solution             |
 | `games:upcoming`                       | Ready-only sorted set; member `date:difficulty`, score UTC midnight |
 | `games:lock:{date}:{difficulty}`       | Unique worker token, atomic `SET NX`, 120-second expiry             |
+| `games:lock:rebuild-all`               | Unique wipe/rebuild token, atomic `SET NX`, 30-minute expiry        |
 | `games:generation:{date}:{difficulty}` | JSON generation status and attempt metadata                         |
 | `games:registry`                       | All known date/difficulty members, including failed generations     |
 | `games:recovery`                       | Missing/invalid games flagged by maintenance or player reads        |
@@ -161,13 +174,18 @@ retained dates. The one-time purge records `games:state:legacy-solo-purge:v1`
 so later runs skip it. Slow generation happens in separate one-off
 `daily-game-generation` jobs with a 25-second timeout and per-date locks.
 
+The chain rebuilds one date per `daily-games-rebuild` job, so each date sees
+the games already published for the others. The menu action refuses to start
+while the corpus is not `ready`.
+
 Install and upgrade queue corpus seeding. While the corpus is `seeding`,
 maintenance defers game generation but still performs retention cleanup; the
 final seed batch queues maintenance, which fills the horizon. Stale generation
 jobs also return `deferred` instead of recording false failures. Moderators can
-run **Seed crossword corpus** and **Regenerate a daily game** from the subreddit
-menu. Regeneration requires a UTC date and difficulty; replacing an existing
-game requires the explicit force toggle.
+run **Seed crossword corpus**, **Regenerate a daily game**, and **Wipe and
+rebuild all daily games** from the subreddit menu. Regeneration requires a UTC
+date and difficulty; replacing an existing game requires the explicit force
+toggle.
 
 ## Player retrieval and recovery
 
@@ -193,6 +211,13 @@ mutations behave the same way when their daily game is unavailable.
   index and queues forced replacements for every retained published variant.
   Jobs are staggered, use a fresh batch seed, and keep each old game live until
   its replacement is ready. A ten-minute lock prevents duplicate bulk queues.
+- **Wipe and rebuild all daily games**: requires explicit confirmation. It
+  deletes the 14 retained dates and 3 upcoming dates, including generation
+  status, locks, player state, and AI leaderboard entries, then queues a
+  chained `daily-games-rebuild` job. Each job rebuilds one date (all three
+  difficulties) and schedules the next second. The order is today, the three
+  future dates, then previous dates newest-first, so today returns first. A
+  30-minute `games:lock:rebuild-all` token prevents duplicate rebuilds.
 
 All menu entries are declared `forUserType: "moderator"` in `devvit.json` and
 use internal endpoints.

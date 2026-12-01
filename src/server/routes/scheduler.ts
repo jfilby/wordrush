@@ -16,12 +16,20 @@ import {
 import { runDailyMaintenanceWhenReady } from '../services/dailyGames/bootstrap';
 import { generateDailyGame } from '../services/dailyGames/generation';
 import { runDailyMaintenance } from '../services/dailyGames/maintenance';
-import { loadDailyGame } from '../services/dailyGames/storage';
-import { parseDailyGameTaskData } from '../services/dailyGames/types';
+import {
+  gameSeed,
+  loadDailyGame,
+  recentlyUsedAnswers,
+} from '../services/dailyGames/storage';
+import {
+  parseDailyGameTaskData,
+  parseDailyGamesRebuildTaskData,
+} from '../services/dailyGames/types';
 import { runDailyPosting } from '../services/dailyPosts/posting';
 import { loadDailyPostsEnabled } from '../services/dailyPosts/settings';
 import { generateGame } from '../services/generating/proceduralGame';
 import { isRecord } from '../../shared/dailyGame';
+import { DIFFICULTIES } from '../../shared/difficulty';
 
 export const schedulerRoutes = new Hono();
 
@@ -139,17 +147,98 @@ schedulerRoutes.post('/daily-game-generation', async (c) => {
     if (manifest?.status !== 'ready') {
       return c.json({ status: 'ok', outcome: 'deferred' });
     }
+    const corpus = await loadCrosswordCorpus(redis);
     const result = await generateDailyGame({
       store: redis,
       target: data,
       seed: data.seed,
       force: data.force,
       generate: async (date, seed) =>
-        generateGame(date, seed, await loadCrosswordCorpus(redis)),
+        generateGame(
+          date,
+          seed,
+          corpus,
+          await recentlyUsedAnswers(redis, {
+            date,
+            difficulty: data.difficulty,
+          })
+        ),
     });
     return c.json({ status: 'ok', outcome: result.status });
   } catch (error) {
     console.error('Daily game worker failed', error);
+    return c.json({ status: 'error' }, 500);
+  }
+});
+
+schedulerRoutes.post('/daily-games-rebuild', async (c) => {
+  const body = await c.req.json<TaskRequest>().catch(() => null);
+  const data = parseDailyGamesRebuildTaskData(body?.data);
+  if (data === null) {
+    return c.json({ status: 'error', message: 'Invalid rebuild job' }, 400);
+  }
+  try {
+    const manifest = await loadCorpusManifest(redis);
+    if (manifest?.status !== 'ready') {
+      await scheduler.runJob({
+        name: 'daily-games-rebuild',
+        data,
+        runAt: new Date(Date.now() + 60_000),
+      });
+      return c.json({ status: 'ok', outcome: 'deferred' });
+    }
+    const date = data.dates[data.index];
+    if (date === undefined) {
+      return c.json({ status: 'ok', outcome: 'done' });
+    }
+    const corpus = await loadCrosswordCorpus(redis);
+    let generated = 0;
+    let failed = 0;
+    for (const difficulty of DIFFICULTIES) {
+      const target = { date, difficulty };
+      try {
+        const result = await generateDailyGame({
+          store: redis,
+          target,
+          seed: `${gameSeed(target)}:rebuild:${data.batch}`,
+          force: true,
+          generate: async (targetDate, seed) =>
+            generateGame(
+              targetDate,
+              seed,
+              corpus,
+              await recentlyUsedAnswers(redis, target)
+            ),
+        });
+        if (result.status === 'generated' || result.status === 'exists') {
+          generated += 1;
+        } else {
+          failed += 1;
+        }
+      } catch (error) {
+        failed += 1;
+        console.error('Rebuilt variant failed', { date, difficulty, error });
+      }
+    }
+    const nextIndex = data.index + 1;
+    if (nextIndex < data.dates.length) {
+      await scheduler.runJob({
+        name: 'daily-games-rebuild',
+        data: { ...data, index: nextIndex },
+        runAt: new Date(Date.now() + 1000),
+      });
+    } else {
+      console.info('Daily games rebuild finished', { batch: data.batch });
+    }
+    return c.json({
+      status: 'ok',
+      outcome: 'rebuilt',
+      date,
+      generated,
+      failed,
+    });
+  } catch (error) {
+    console.error('Daily games rebuild failed', error);
     return c.json({ status: 'error' }, 500);
   }
 });

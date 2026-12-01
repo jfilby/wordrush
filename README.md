@@ -15,6 +15,8 @@ the post's leaderboard.
   corpus.
 - A rolling four-date UTC horizon is generated in advance. Historical games
   remain available for 14 calendar dates.
+- No answer appears in another daily game for 10 days, across all difficulties.
+  A moderator action can wipe and rebuild every retained and upcoming game.
 - New installations automatically post one game per difficulty each UTC day;
   those posts are auto-approved by the app account. Moderators can turn this
   on or off with the **Daily posts** menu item.
