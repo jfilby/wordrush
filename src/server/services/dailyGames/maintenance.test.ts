@@ -29,6 +29,7 @@ import {
 } from './maintenance';
 import {
   CLEANUP_BATCH_SIZE,
+  LEGACY_SOLO_PURGE_KEY,
   RECOVERY_KEY,
   REGISTRY_KEY,
   UPCOMING_KEY,
@@ -331,10 +332,14 @@ const makeGame = (
 const stateKeys = (target: DailyGameTarget): string[] => {
   const prefix = `games:state:${target.date}:${target.difficulty}`;
   return [
-    `${prefix}:board`,
     `${prefix}:players`,
     `${prefix}:scores`,
     `${prefix}:names`,
+    `${prefix}:user:alice:board`,
+    `${prefix}:user:alice:attempt`,
+    `${prefix}:user:alice:attempt:wordrush-ai`,
+    `${prefix}:user:alice:lock`,
+    `${prefix}:board`,
     `${prefix}:lock`,
     `${prefix}:attempt:wordrush-ai`,
     `${prefix}:attempt:alice`,
@@ -548,6 +553,41 @@ describe('runDailyMaintenance', () => {
     });
 
     expect(await recoverableTargets(redis.store, NOW_DATE)).toEqual([included]);
+  });
+
+  it('purges legacy shared solo state once', async () => {
+    const redis = createMemoryRedis(NOW);
+    const prefix = `games:state:${TARGET.date}:${TARGET.difficulty}`;
+    const playersKey = `${prefix}:players`;
+    redis.hSet(playersKey, 'alice', 'Alice');
+    const legacy = [
+      `${prefix}:board`,
+      `${prefix}:lock`,
+      `${prefix}:attempt:wordrush-ai`,
+      `${prefix}:attempt:alice`,
+    ];
+    for (const key of legacy) redis.write(key, 'old-state');
+    const current = `${prefix}:user:alice:board`;
+    redis.write(current, 'new-state');
+
+    await runDailyMaintenance({
+      store: redis.store,
+      schedule: async () => 'job',
+      now: NOW_DATE,
+    });
+
+    for (const key of legacy) expect(redis.read(key)).toBeUndefined();
+    expect(redis.read(current)).toBe('new-state');
+    expect(redis.read(LEGACY_SOLO_PURGE_KEY)).toBe('done');
+
+    // The migration is one-shot: a later legacy key is left alone.
+    redis.write(`${prefix}:board`, 'stray');
+    await runDailyMaintenance({
+      store: redis.store,
+      schedule: async () => 'job',
+      now: NOW_DATE,
+    });
+    expect(redis.read(`${prefix}:board`)).toBe('stray');
   });
 
   it('counts scheduler failures while retaining recovery flags', async () => {

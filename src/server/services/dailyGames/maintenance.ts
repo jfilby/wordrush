@@ -9,6 +9,7 @@ import {
   isRetainedDate,
   missingDailyGames,
   publishedDailyGameTargets,
+  purgeLegacySoloState,
   recoverableTargets,
   registerTargets,
   type DailyGameRedis,
@@ -74,6 +75,13 @@ export const runDailyMaintenance = async (
     removed = await cleanupExpiredGames(options.store, now);
   } catch (error) {
     console.error('Daily game retention cleanup failed', error);
+  }
+  try {
+    if (await purgeLegacySoloState(options.store, now)) {
+      console.info('Purged legacy shared solo state');
+    }
+  } catch (error) {
+    console.error('Legacy solo state cleanup failed', error);
   }
   return {
     scheduled: results.filter((result) => result.status === 'fulfilled').length,

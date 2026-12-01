@@ -449,10 +449,16 @@ describe('daily game publication', () => {
     const prefix = statePrefix(TARGET);
     const playersKey = `${prefix}:players`;
     const resetKeys = [
-      `${prefix}:board`,
       playersKey,
       `${prefix}:scores`,
       `${prefix}:names`,
+      ...['alice', 'bob'].flatMap((player) => [
+        `${prefix}:user:${player}:board`,
+        `${prefix}:user:${player}:attempt`,
+        `${prefix}:user:${player}:attempt:wordrush-ai`,
+        `${prefix}:user:${player}:lock`,
+      ]),
+      `${prefix}:board`,
       `${prefix}:lock`,
       `${prefix}:attempt:wordrush-ai`,
       `${prefix}:attempt:alice`,

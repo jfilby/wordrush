@@ -31,7 +31,7 @@ AI responds immediately in AI games; a human opponent receives the next turn.
 - An empty or undersized shared pile rejects the swap with 400.
 - A deal issues at most five letters; with fewer than ten in the pile it is
   split evenly, and the selected letters return to the pool afterward.
-- The shared board lock serializes swaps with turns, saves, and restarts.
+- The player's board lock serializes swaps with turns, saves, and restarts.
 
 ## UI states
 

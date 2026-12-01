@@ -55,10 +55,17 @@ const statePrefix = (target: DailyGameTarget): string =>
 const stateKeys = (target: DailyGameTarget, players: string[]): string[] => {
   const prefix = statePrefix(target);
   return [
-    `${prefix}:board`,
     `${prefix}:players`,
     `${prefix}:scores`,
     `${prefix}:names`,
+    ...players.flatMap((player) => [
+      `${prefix}:user:${player}:board`,
+      `${prefix}:user:${player}:attempt`,
+      `${prefix}:user:${player}:attempt:wordrush-ai`,
+      `${prefix}:user:${player}:lock`,
+    ]),
+    // Legacy keys from when every player shared one board.
+    `${prefix}:board`,
     `${prefix}:lock`,
     `${prefix}:attempt:wordrush-ai`,
     ...players.map((player) => `${prefix}:attempt:${player}`),
@@ -66,6 +73,50 @@ const stateKeys = (target: DailyGameTarget, players: string[]): string[] => {
 };
 
 const unique = (keys: string[]): string[] => [...new Set(keys)];
+
+export const LEGACY_SOLO_PURGE_KEY = 'games:state:legacy-solo-purge:v1';
+
+/** The 14 retained dates, which are the only dates players can have state. */
+const retainedTargets = (now: Date): DailyGameTarget[] => {
+  const end = utcDate(now);
+  const targets: DailyGameTarget[] = [];
+  for (
+    let date = retentionStart(now);
+    date <= end;
+    date = addUtcDate(date, 1)
+  ) {
+    for (const difficulty of DIFFICULTIES) {
+      targets.push({ date, difficulty });
+    }
+  }
+  return targets;
+};
+
+/**
+ * Deletes the shared keys from when every player had one board, once.
+ * Per-player keys never match these shapes and are left alone.
+ */
+export const purgeLegacySoloState = async (
+  store: DailyGameRedis,
+  now: Date
+): Promise<boolean> => {
+  if ((await store.get(LEGACY_SOLO_PURGE_KEY)) !== undefined) return false;
+  for (const target of retainedTargets(now)) {
+    const prefix = statePrefix(target);
+    const players = unique([
+      ...(await store.hKeys(`${prefix}:players`)),
+      ...(await aiLeaderboardPlayerIds(store, target.date, target.difficulty)),
+    ]);
+    await store.del(
+      `${prefix}:board`,
+      `${prefix}:lock`,
+      `${prefix}:attempt:wordrush-ai`,
+      ...players.map((player) => `${prefix}:attempt:${player}`)
+    );
+  }
+  await store.set(LEGACY_SOLO_PURGE_KEY, 'done');
+  return true;
+};
 
 const emptyState = (
   target: DailyGameTarget,

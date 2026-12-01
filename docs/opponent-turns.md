@@ -2,38 +2,41 @@
 
 ## Goal
 
-In an AI game, every player turn is followed by one AI turn on the **same
-shared board**. The AI races the human for correct letters and completed words,
-but avoids leaving an easy finish for the next player. Human matches use a
-private board and alternate turns instead; see `docs/human-matchmaking.md`.
+In an AI game, every player turn is followed by one AI turn on that player's
+**own private board**. The AI races the human for correct letters and completed
+words, but avoids leaving an easy finish for the human. Every player gets a
+separate board and a separate AI opponent, so one player's progress never
+reaches another player. Human matches use a separate private board and
+alternate turns instead; see `docs/human-matchmaking.md`.
 
 ## Board and ownership
 
-The committed grid lives in a shared Redis hash:
-`games:state:<date>:<difficulty>:board`. It stores four structures:
+The committed grid lives in a per-player Redis hash:
+`games:state:<date>:<difficulty>:user:<userId>:board`. It stores four
+structures:
 
-- `letters` — the grid every player sees.
+- `letters` — the grid the player and their AI see.
 - `owners` — cell key to player id, for the player who placed that letter.
 - `completers` — entry key to player id, for the player who filled a word's
   last cell.
 - `inventory` — shuffled solution letters not yet issued to either rack.
 
-Both players draw their starting rack and every refill from this one pool, so
-the number of tiles in play can never exceed the number of empty squares. A
-deal gives a player up to five letters. Once fewer than ten remain, the pool
-is split evenly between the two players; an odd letter goes to whoever holds
-fewer tiles, and stays in the pool when the racks are level. A single letter
-goes to the next player dealt to. A player may also
-swap unplaced rack tiles: the selected letters return to the pool after
-replacements are drawn. A wrong letter goes back to the player who
-placed it. A square that already has a letter is locked: tiles can only be
-dropped on empty squares, and the server ignores any attempt to replace a
-filled one. A tile dropped this turn can be dragged to another empty square or
-back to the rack before the turn ends; committed letters cannot.
+The player and their AI draw their starting racks and every refill from this
+one pool, so the number of tiles in play can never exceed the number of empty
+squares. A deal gives a player up to five letters. Once fewer than ten remain,
+the pool is split evenly between the two players; an odd letter goes to whoever
+holds fewer tiles, and stays in the pool when the racks are level. A single
+letter goes to the next player dealt to. A player may also swap unplaced rack
+tiles: the selected letters return to the pool after replacements are drawn. A
+wrong letter goes back to the player who placed it. A square that already has a
+letter is locked: tiles can only be dropped on empty squares, and the server
+ignores any attempt to replace a filled one. A tile dropped this turn can be
+dragged to another empty square or back to the rack before the turn ends;
+committed letters cannot.
 
 Each attempt keeps its own rack, misses, score, and turn count. A player is
-scored only on letters they placed and words they completed, so both scores
-stay independent on one board.
+scored only on letters they placed and words they completed, so the human and
+AI scores stay independent on their board.
 
 The server issues every tile from the shared inventory and stores the rack in
 the attempt. The rack sent by the client only states which issued tiles remain:
@@ -44,7 +47,7 @@ wrong letter returns with the same tile that placed it.
 
 Unjudged drag placements are saved as a separate `pending` map in the attempt.
 Each entry records the cell key and the tile placed there, so tile identity
-survives a save. The map is overlaid on the shared board when the game loads,
+survives a save. The map is overlaid on the player's board when the game loads,
 and cleared when a turn is judged.
 
 ## Turn flow
@@ -62,15 +65,24 @@ and cleared when a turn is judged.
 5. The client submits only after that judged response. Filling the grid by
    placing a tile never submits on its own; pending tiles are unjudged.
 
-Turns, saves, submits, and restarts hold one lock per post and difficulty, so
-two requests cannot read and rewrite the same shared board or attempt. A
-contested request is answered with 409. Every turn must place at least one
+Turns, saves, submits, and restarts hold one lock per player, date, and
+difficulty, so two requests cannot read and rewrite the same board or attempt.
+A contested request is answered with 409. Every turn must place at least one
 letter or swap at least one tile. A turn may place at most `RACK_SIZE` letters
 as well.
 
-Restart clears the shared board, the AI attempt, and every player's attempt
-so no stale rack or score survives against the fresh board. Leaderboard
-times are untouched.
+Restart clears only the calling player's board, attempt, and AI attempt so no
+stale rack or score survives against the fresh board. Other players and
+leaderboard times are untouched.
+
+## Migration from the shared board
+
+Before per-player scoping, a date and difficulty had one board, one AI attempt,
+and one lock shared by every player, plus `attempt:<userId>` hashes. Those keys
+are never read again. Any republish of a variant deletes them, and the
+six-hourly maintenance job deletes them once for every retained date, then
+records `games:state:legacy-solo-purge:v1` so the sweep does not repeat.
+New `...:user:<userId>:...` keys are never matched by that sweep.
 
 ## AI heuristics
 

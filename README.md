@@ -10,8 +10,9 @@ the post's leaderboard.
 ## Features
 
 - Inline splash entry point with an expanded, playable game view.
-- Daily easy (6x6), medium (7x7), and hard (9x9) crosswords, shared by all
-  players and generated deterministically from a curated answer/clue corpus.
+- Daily easy (6x6), medium (7x7), and hard (9x9) crosswords — the same puzzle
+  for every player, generated deterministically from a curated answer/clue
+  corpus.
 - A rolling four-date UTC horizon is generated in advance. Historical games
   remain available for 14 calendar dates.
 - New installations automatically post one game per difficulty each UTC day;
@@ -22,8 +23,8 @@ the post's leaderboard.
 - Crosswords with clue lists and drag-and-drop letter tiles. Each turn gives
   you up to five letters; ending a turn refills the rack. Restart clears the
   board and timer without removing leaderboard scores.
-- An AI opponent moves on the shared board after every player turn. Its score
-  and last move are shown in the game view.
+- An AI opponent moves on the player's own board after every player turn. Its
+  score and last move are shown in the game view.
 - Human matchmaking pairs waiting players on the same post and difficulty for
   an alternating-turn game on a private board, with live opponent updates.
 - Server-side answer checking; the browser never receives the solution.
@@ -82,12 +83,17 @@ another date's puzzle.
   retry status and atomic generation locks.
 - `corpus:*` — versioned answers, clues, and length/category indexes. Devvit
   sorted sets emulate plain sets.
-- Redis game-state keys, namespaced per date and difficulty:
-  - `games:state:{date}:{difficulty}:board` — shared hash with `letters`,
-    `owners`, `completers`, and the `inventory` both players draw from.
-  - `games:state:{date}:{difficulty}:attempt:{userId}` — hash with `rack`,
+- Redis game-state keys, namespaced per date and difficulty. Solo game state
+  is also namespaced per player:
+  - `games:state:{date}:{difficulty}:user:{userId}:board` — private hash with
+    `letters`, `owners`, `completers`, and the `inventory` the player and AI
+    draw from.
+  - `games:state:{date}:{difficulty}:user:{userId}:attempt` — hash with `rack`,
     `pending`, `turn`, `misses`, `score`, `startedAt`, `elapsedMs`,
-    `completedAt`. The AI uses a reserved `wordrush-ai` id.
+    `completedAt`.
+  - `games:state:{date}:{difficulty}:user:{userId}:attempt:wordrush-ai` — the
+    player's AI opponent state.
+  - `games:state:{date}:{difficulty}:user:{userId}:lock` — per-player lock.
   - `games:state:{date}:{difficulty}:scores` — sorted set of `userId` by time.
   - `games:state:{date}:{difficulty}:names` — hash of `userId` to username.
 - Matchmaking state:

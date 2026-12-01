@@ -49,13 +49,14 @@ Subsequent save, turn, submit, and restart requests include the selected
 
 Redis keys include the tier so attempts and leaderboards never mix:
 
-- `games:state:<date>:<difficulty>:attempt:<userId>`
+- `games:state:<date>:<difficulty>:user:<userId>:board`
+- `games:state:<date>:<difficulty>:user:<userId>:attempt`
 - `games:state:<date>:<difficulty>:scores`
 - `games:state:<date>:<difficulty>:names`
 
-The timer, score, completion state, and leaderboard are separate per UTC date
-and difficulty. Switching levels preserves the player's progress in each one.
-See `docs/leaderboard.md` for the cross-post rankings.
+The board, timer, score, completion state, and leaderboard entry are separate
+per UTC date, difficulty, and player. Switching levels preserves the player's
+progress in each one. See `docs/leaderboard.md` for the cross-post rankings.
 
 ## Post creation
 

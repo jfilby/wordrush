@@ -357,9 +357,17 @@ const stateKey = (
 ): string => `games:state:${date}:${difficulty}:${suffix}`;
 const easyStateKey = (suffix: string): string =>
   stateKey(TEST_DATE, 'easy', suffix);
-const AI_KEY = easyStateKey('attempt:wordrush-ai');
-const BOARD_KEY = easyStateKey('board');
-const LOCK_KEY = easyStateKey('lock');
+const userStateKey = (
+  date: string,
+  difficulty: Difficulty,
+  userId: string,
+  suffix: string
+): string => stateKey(date, difficulty, `user:${userId}:${suffix}`);
+const easyUserKey = (userId: string, suffix: string): string =>
+  userStateKey(TEST_DATE, 'easy', userId, suffix);
+const AI_KEY = easyUserKey('u1', 'attempt:wordrush-ai');
+const BOARD_KEY = easyUserKey('u1', 'board');
+const LOCK_KEY = easyUserKey('u1', 'lock');
 
 const openGridPuzzle = (difficulty: Exclude<Difficulty, 'easy'>): Crossword => {
   const size = GRID_SIZES[difficulty];
@@ -463,7 +471,16 @@ const makeTiles = (letters: string[], prefix = 'p'): RackTile[] =>
 
 /** Overwrites the server-side rack so a test can issue exact letters. */
 const issueRack = (userId: string, rack: RackTile[]): RackTile[] => {
-  const key = easyStateKey(`attempt:${userId}`);
+  const key = easyUserKey(userId, 'attempt');
+  const hash = mock.hashes.get(key) ?? new Map<string, string>();
+  hash.set('rack', JSON.stringify(rack));
+  mock.hashes.set(key, hash);
+  return rack;
+};
+
+/** Overwrites the rack of the AI that belongs to one player. */
+const issueAiRack = (rack: RackTile[], userId = 'u1'): RackTile[] => {
+  const key = easyUserKey(userId, 'attempt:wordrush-ai');
   const hash = mock.hashes.get(key) ?? new Map<string, string>();
   hash.set('rack', JSON.stringify(rack));
   mock.hashes.set(key, hash);
@@ -602,10 +619,10 @@ describe('game API', () => {
 
     expect(next.puzzle.id).toBe(dailyGameId(tomorrow, 'easy'));
     expect(next.startedAt).toBe(Date.now());
-    expect(mock.hashes.has(easyStateKey('attempt:u1'))).toBe(true);
-    expect(mock.hashes.has(stateKey(tomorrow, 'easy', 'attempt:u1'))).toBe(
-      true
-    );
+    expect(mock.hashes.has(easyUserKey('u1', 'attempt'))).toBe(true);
+    expect(
+      mock.hashes.has(userStateKey(tomorrow, 'easy', 'u1', 'attempt'))
+    ).toBe(true);
   });
 
   it('keeps daily fixtures and game state separate by difficulty', async () => {
@@ -626,11 +643,11 @@ describe('game API', () => {
       6, 7, 9,
     ]);
     for (const difficulty of DIFFICULTIES) {
-      expect(mock.hashes.has(stateKey(TEST_DATE, difficulty, 'board'))).toBe(
-        true
-      );
       expect(
-        mock.hashes.has(stateKey(TEST_DATE, difficulty, 'attempt:u1'))
+        mock.hashes.has(userStateKey(TEST_DATE, difficulty, 'u1', 'board'))
+      ).toBe(true);
+      expect(
+        mock.hashes.has(userStateKey(TEST_DATE, difficulty, 'u1', 'attempt'))
       ).toBe(true);
     }
   });
@@ -808,7 +825,7 @@ describe('game API', () => {
 
   it('rejects a forged letter on an issued tile', async () => {
     await getGame();
-    const issued = mock.hashes.get(easyStateKey('attempt:u1'));
+    const issued = mock.hashes.get(easyUserKey('u1', 'attempt'));
     if (!issued) throw new Error('attempt missing');
     const rack = JSON.parse(issued.get('rack') ?? '[]') as RackTile[];
     const first = rack[0];
@@ -911,7 +928,7 @@ describe('game API', () => {
     expect(judged).toMatchObject({ score: 1, returned: 0 });
   });
 
-  it('rejects concurrent turns on the shared board', async () => {
+  it('rejects concurrent turns on the player board', async () => {
     const game = await getGame();
     const lockKey = LOCK_KEY;
     await mock.redis.set(lockKey, 'other');
@@ -1243,7 +1260,7 @@ describe('game API', () => {
     expect(ended.score).toBeGreaterThan(first.score);
   });
 
-  it('lets the AI move on the shared board after a turn', async () => {
+  it("lets the AI move on the player's board after a turn", async () => {
     const game = await getGame();
 
     const ended = await postJson<EndTurnResponse>(
@@ -1272,7 +1289,7 @@ describe('game API', () => {
     if (!board) throw new Error('board missing');
     board.set('inventory', JSON.stringify(['A', 'B', 'C', 'D', 'E', 'F', 'G']));
     issueRack('u1', []);
-    issueRack('wordrush-ai', []);
+    issueAiRack([]);
 
     const ended = await postJson<EndTurnResponse>(
       '/game/turn',
@@ -1284,7 +1301,7 @@ describe('game API', () => {
     expect(move.placed).toBeGreaterThan(0);
   });
 
-  it('keeps AI and player scores independent on a shared board', async () => {
+  it('keeps AI and player scores independent on the board', async () => {
     const game = await getGame();
     const white = puzzle.cells.find((cell) => !cell.block);
     if (!white) throw new Error('puzzle too small');
@@ -1304,7 +1321,7 @@ describe('game API', () => {
     expect((await getGame()).score).toBe(1);
   });
 
-  it('restarts the shared board and AI with the player', async () => {
+  it("restarts the player's board and AI", async () => {
     const game = await getGame();
     await postJson<EndTurnResponse>('/game/turn', moveWith(game.letters));
     expect((await getGame()).opponent.lastMove).not.toBeNull();
@@ -1319,7 +1336,7 @@ describe('game API', () => {
     });
   });
 
-  it('resets every player when the shared board is restarted', async () => {
+  it('restarts only the calling player', async () => {
     const game = await getGame();
     const white = puzzle.cells.find((cell) => !cell.block);
     if (!white) throw new Error('puzzle too small');
@@ -1333,14 +1350,40 @@ describe('game API', () => {
 
     signIn('u2', 'bob');
     await getGame();
-    await postJson<GameResponse>('/game/restart', {});
+    const bobReset = await postJson<GameResponse>('/game/restart', {});
+    expect(bobReset.score).toBe(0);
+    expect(bobReset.letters[white.row]?.[white.col]).toBe('.');
 
     signIn('u1', 'alice');
-    const reset = await getGame();
-    expect(reset.score).toBe(0);
-    expect(reset.turn).toBe(1);
-    expect(reset.letters[white.row]?.[white.col]).toBe('.');
-    expect(reset.rack).toHaveLength(5);
+    const kept = await getGame();
+    expect(kept.score).toBe(1);
+    expect(kept.turn).toBe(2);
+    expect(kept.letters[white.row]?.[white.col]).toBe(answerAt(white));
+  });
+
+  it('gives every player their own board and AI', async () => {
+    const alice = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    const placed = setChar(alice.letters, white, answerAt(white));
+    issueRack('u1', makeTiles([answerAt(white)], 'private'));
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: placed,
+      rack: [],
+    });
+    expect(ended.opponent.turn).toBe(2);
+
+    signIn('u2', 'bob');
+    const bob = await getGame();
+    expect(bob.letters[white.row]?.[white.col]).toBe('.');
+    expect(bob.score).toBe(0);
+    expect(bob.opponent).toMatchObject({
+      score: 0,
+      turn: 1,
+      lastMove: null,
+    });
+    expect(mock.hashes.has(easyUserKey('u2', 'board'))).toBe(true);
+    expect(mock.hashes.has(easyUserKey('u2', 'attempt'))).toBe(true);
   });
 
   it('charges one point for each wrong letter', async () => {
@@ -1396,7 +1439,7 @@ describe('game API', () => {
     const white = puzzle.cells.find((cell) => !cell.block);
     if (!white) throw new Error('puzzle too small');
 
-    // A wrong letter that was already committed to the shared board.
+    // A wrong letter that was already committed to the board.
     const saved = setChar(game.letters, white, 'Z');
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
@@ -1437,7 +1480,7 @@ describe('game API', () => {
     expect(ended.score).toBe(2);
 
     // A stale stored total must not win over the letters on the board.
-    const attempt = mock.hashes.get(easyStateKey('attempt:u1'));
+    const attempt = mock.hashes.get(easyUserKey('u1', 'attempt'));
     if (!attempt) throw new Error('attempt missing');
     attempt.set('score', '0');
 
@@ -1531,7 +1574,7 @@ describe('game API', () => {
     const board = mock.hashes.get(BOARD_KEY);
     if (!board) throw new Error('board missing');
     board.set('inventory', JSON.stringify(Array(7).fill('Z')));
-    issueRack('wordrush-ai', makeTiles(['V', 'V', 'V', 'V', 'V'], 'ai'));
+    issueAiRack(makeTiles(['V', 'V', 'V', 'V', 'V'], 'ai'));
     issueRack('u1', []);
 
     const ended = await postJson<EndTurnResponse>(
@@ -1553,7 +1596,7 @@ describe('game API', () => {
       if (!board) throw new Error('board missing');
       board.set('inventory', JSON.stringify(Array(size).fill('Z')));
       issueRack('u1', []);
-      issueRack('wordrush-ai', []);
+      issueAiRack([]);
 
       const ended = await postJson<EndTurnResponse>(
         '/game/turn',

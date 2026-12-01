@@ -155,8 +155,10 @@ Only a validated candidate can reach the transaction.
 
 `daily-maintenance` runs on the Devvit Scheduler cron `0 */6 * * *`. It performs
 only bounded work: register the 12 horizon members, read the 12 game keys,
-queue at most one missing/invalid variant per member, and process up to 50
-retention records. Slow generation happens in separate one-off
+queue at most one missing/invalid variant per member, process up to 50
+retention records, and delete the pre-per-player shared solo keys once for the
+retained dates. The one-time purge records `games:state:legacy-solo-purge:v1`
+so later runs skip it. Slow generation happens in separate one-off
 `daily-game-generation` jobs with a 25-second timeout and per-date locks.
 
 Install and upgrade queue corpus seeding. While the corpus is `seeding`,

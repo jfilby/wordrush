@@ -238,7 +238,7 @@ const gamePayload = async (
                 }),
           },
     leaderboard: leaderboard,
-    opponent: await getOpponent(date, difficulty),
+    opponent: await getOpponent(date, difficulty, userId),
   };
 };
 
