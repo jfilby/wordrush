@@ -1,5 +1,6 @@
 import type { RedisClient } from '@devvit/web/server';
 import type { MatchStatus, MatchView } from '../../shared/api';
+import { RETENTION_DAYS } from '../../shared/dailyGame';
 import type { Difficulty } from '../../shared/difficulty';
 import { isDifficulty } from '../../shared/difficulty';
 
@@ -14,6 +15,8 @@ export type StoredMatch = {
   postId: string;
   date: string;
   difficulty: Difficulty;
+  /** Puzzle seed at pairing; a replacement changes it and voids the match. */
+  gameSeed?: string;
   players: readonly [MatchPlayer, MatchPlayer];
   turnUserId: string;
   status: MatchStatus;
@@ -24,6 +27,9 @@ export type StoredMatch = {
 type MatchStore = Pick<RedisClient, 'get' | 'set'>;
 
 export const matchKey = (matchId: string): string => `matches:game:${matchId}`;
+
+/** Match data outlives the puzzle slightly so a late review still reads. */
+export const MATCH_DATA_TTL_SECONDS = (RETENTION_DAYS + 2) * 24 * 60 * 60;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -70,6 +76,10 @@ export const parseStoredMatch = (
     const postId = value.postId;
     const date = value.date;
     const difficulty = value.difficulty;
+    const gameSeed =
+      typeof value.gameSeed === 'string' && value.gameSeed !== ''
+        ? value.gameSeed
+        : undefined;
     const players = parsePlayers(value.players);
     const turnUserId = value.turnUserId;
     const status = parseStatus(value.status);
@@ -97,6 +107,7 @@ export const parseStoredMatch = (
       postId,
       date,
       difficulty,
+      ...(gameSeed === undefined ? {} : { gameSeed }),
       players,
       turnUserId,
       status,
@@ -118,7 +129,10 @@ export const writeMatch = async (
   store: MatchStore,
   match: StoredMatch
 ): Promise<void> => {
-  await store.set(matchKey(match.id), JSON.stringify(match));
+  const expiresAt = match.createdAt + MATCH_DATA_TTL_SECONDS * 1000;
+  await store.set(matchKey(match.id), JSON.stringify(match), {
+    expiration: new Date(Math.max(expiresAt, Date.now() + 60_000)),
+  });
 };
 
 export const matchOpponent = (

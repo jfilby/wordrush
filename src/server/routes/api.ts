@@ -18,7 +18,12 @@ import {
   toPuzzleView,
   type Crossword,
 } from '../../shared/crossword';
-import { utcDate } from '../../shared/dailyGame';
+import {
+  type DailyGame,
+  isUtcDate,
+  retentionStart,
+  utcDate,
+} from '../../shared/dailyGame';
 import type { Difficulty } from '../../shared/difficulty';
 import { isDifficulty, postDifficulty } from '../../shared/difficulty';
 import {
@@ -26,9 +31,10 @@ import {
   type TurnResult,
   getLeaderboard,
   getOpponent,
-  loadAttempt,
+  loadSoloAttempt,
   restartAttempt,
   saveState,
+  soloAttemptExists,
   submitAttempt,
 } from '../core/game';
 import { isMatchMember, readMatch } from '../core/match';
@@ -56,15 +62,17 @@ type SaveBody = {
   letters?: unknown;
   rack?: unknown;
   difficulty?: unknown;
+  date?: unknown;
   swapIds?: unknown;
   matchId?: unknown;
 };
 type LetterBody = {
   letters?: unknown;
   difficulty?: unknown;
+  date?: unknown;
   matchId?: unknown;
 };
-type RestartBody = { difficulty?: unknown };
+type RestartBody = { difficulty?: unknown; date?: unknown };
 
 const readBody = async <T>(c: Context) =>
   await c.req.json<T>().catch(() => null);
@@ -78,17 +86,45 @@ const requestedDifficulty = (
     ? body.difficulty
     : postDifficulty(context.postData);
 
-const dailyPuzzle = async (
+const requestedDate = (value: unknown): string | undefined =>
+  isUtcDate(value) ? value : undefined;
+
+/**
+ * The puzzle a solo mutation belongs to. A client may keep playing the game
+ * it loaded across UTC midnight, but only while that player already has an
+ * attempt for the requested date; otherwise the current date wins.
+ */
+const soloDate = async (
+  userId: string,
+  difficulty: Difficulty,
+  requested: string | undefined
+): Promise<string> => {
+  const today = utcDate();
+  if (requested === undefined || requested === today) return today;
+  if (requested > today) return today;
+  if (requested < retentionStart(new Date())) return today;
+  return (await soloAttemptExists(requested, difficulty, userId))
+    ? requested
+    : today;
+};
+
+const dailyGame = async (
   date: string,
   difficulty: Difficulty
-): Promise<Crossword | null> => {
+): Promise<DailyGame | null> => {
   try {
-    return (await loadDailyGame(redis, date, difficulty))?.crossword ?? null;
+    return await loadDailyGame(redis, date, difficulty);
   } catch (error) {
     console.error(`Daily game load failed for ${date}:${difficulty}`, error);
     return null;
   }
 };
+
+const dailyPuzzle = async (
+  date: string,
+  difficulty: Difficulty
+): Promise<Crossword | null> =>
+  (await dailyGame(date, difficulty))?.crossword ?? null;
 
 const dailyBenchmark = async (
   date: string,
@@ -134,7 +170,7 @@ const viewer = async (): Promise<{ userId: string; username: string }> => {
 };
 
 const humanViewer = async (): Promise<{ userId: string; username: string }> => {
-  const userId = context.userId ?? context.loid;
+  const userId = context.userId;
   if (!userId) throw new Error('Sign in to play with another human');
   const current = await viewer();
   return { ...current, userId };
@@ -150,10 +186,14 @@ const parseMatchId = (value: unknown): string | null | undefined => {
 const mutationTarget = async (
   matchId: string | undefined,
   userId: string,
-  fallback: Difficulty
+  fallback: Difficulty,
+  requested?: string
 ): Promise<{ date: string; difficulty: Difficulty }> => {
   if (matchId === undefined) {
-    return { date: utcDate(), difficulty: fallback };
+    return {
+      date: await soloDate(userId, fallback, requested),
+      difficulty: fallback,
+    };
   }
   const match = await readMatch(redis, matchId);
   if (match === null) throw new Error('Match not found');
@@ -204,7 +244,7 @@ const gamePayload = async (
   username: string,
   puzzle: Crossword
 ): Promise<GameResponse> => {
-  const attempt = await loadAttempt(date, difficulty, userId, puzzle);
+  const attempt = await loadSoloAttempt(date, difficulty, userId, puzzle);
   const leaderboard = await getLeaderboard(date, difficulty, userId);
   const result = await readAiResult(redis, date, difficulty, userId);
   const rank =
@@ -214,9 +254,11 @@ const gamePayload = async (
   return {
     type: 'game',
     difficulty: difficulty,
+    date: date,
     puzzle: toPuzzleView(puzzle),
     letters: attempt.letters,
     rack: attempt.rack,
+    pending: attempt.pending,
     pileCount: attempt.pileCount,
     turn: attempt.turn,
     score: attempt.score,
@@ -339,13 +381,35 @@ const mutationFailed = (c: Context, error: unknown) => {
 api.get('/match', async (c) => {
   const postId = context.postId;
   if (!postId) return missingPost(c);
+  // Guests still play the AI game; they just have no human match state.
+  if (!context.userId) {
+    return c.json<MatchmakingResponse>({ type: 'idle' });
+  }
   try {
     const { userId, username } = await humanViewer();
+    let cached: {
+      date: string;
+      difficulty: Difficulty;
+      game: DailyGame | null;
+    } | null = null;
+    const loadFor = async (date: string, difficulty: Difficulty) => {
+      if (
+        cached !== null &&
+        cached.date === date &&
+        cached.difficulty === difficulty
+      ) {
+        return cached.game;
+      }
+      const game = await dailyGame(date, difficulty);
+      cached = { date, difficulty, game };
+      return game;
+    };
     const active = await getActiveMatchmaking(
       redis,
       postId,
       userId,
-      Date.now()
+      Date.now(),
+      async (date, difficulty) => (await loadFor(date, difficulty))?.seed
     );
     if (active === null) return c.json<MatchmakingResponse>({ type: 'idle' });
     if (active.kind === 'waiting') {
@@ -356,13 +420,13 @@ api.get('/match', async (c) => {
         difficulty: active.ticket.difficulty,
       });
     }
-    const puzzle = await dailyPuzzle(active.date, active.difficulty);
-    if (puzzle === null) {
+    const game = await loadFor(active.date, active.difficulty);
+    if (game === null) {
       return await gameUnavailable(c, active.date, active.difficulty);
     }
     return c.json<MatchmakingResponse>({
       type: 'game',
-      game: await loadMatchmakingGame(active, userId, username, puzzle),
+      game: await loadMatchmakingGame(active, userId, username, game.crossword),
     });
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Sign in')) {
@@ -389,8 +453,8 @@ api.post('/match/join', async (c) => {
   const difficulty = body.difficulty;
   try {
     const { userId, username } = await humanViewer();
-    const puzzle = await dailyPuzzle(date, difficulty);
-    if (puzzle === null) return await gameUnavailable(c, date, difficulty);
+    const game = await dailyGame(date, difficulty);
+    if (game === null) return await gameUnavailable(c, date, difficulty);
     return c.json<MatchmakingResponse>(
       await joinMatchmaking({
         store: redis,
@@ -399,7 +463,8 @@ api.post('/match/join', async (c) => {
         difficulty,
         userId,
         username,
-        puzzle,
+        gameSeed: game.seed,
+        puzzle: game.crossword,
         loadPuzzle: dailyPuzzle,
         now: Date.now(),
       })
@@ -525,11 +590,15 @@ api.post('/game/restart', async (c) => {
   if (!postId) return missingPost(c);
   const body = await readBody<RestartBody>(c);
   const difficulty = requestedDifficulty(body);
-  const date = utcDate();
   try {
+    const { userId, username } = await viewer();
+    const date = await soloDate(
+      userId,
+      difficulty,
+      requestedDate(body?.date)
+    );
     const puzzle = await dailyPuzzle(date, difficulty);
     if (puzzle === null) return await gameUnavailable(c, date, difficulty);
-    const { userId, username } = await viewer();
     await restartAttempt(date, difficulty, userId);
     return c.json<GameResponse>(
       await gamePayload(date, difficulty, userId, username, puzzle)
@@ -555,7 +624,8 @@ api.post('/game/letters', async (c) => {
     const { date, difficulty } = await mutationTarget(
       matchId,
       userId,
-      requestedDifficulty(body)
+      requestedDifficulty(body),
+      requestedDate(body?.date)
     );
     const puzzle = await dailyPuzzle(date, difficulty);
     if (puzzle === null) return await gameUnavailable(c, date, difficulty);
@@ -597,7 +667,8 @@ api.post('/game/turn', async (c) => {
     const { date, difficulty } = await mutationTarget(
       matchId,
       userId,
-      requestedDifficulty(body)
+      requestedDifficulty(body),
+      requestedDate(body?.date)
     );
     const puzzle = await dailyPuzzle(date, difficulty);
     if (puzzle === null) return await gameUnavailable(c, date, difficulty);
@@ -645,7 +716,8 @@ api.post('/game/swap', async (c) => {
     const { date, difficulty } = await mutationTarget(
       matchId,
       userId,
-      requestedDifficulty(body)
+      requestedDifficulty(body),
+      requestedDate(body?.date)
     );
     const puzzle = await dailyPuzzle(date, difficulty);
     if (puzzle === null) return await gameUnavailable(c, date, difficulty);
@@ -695,7 +767,8 @@ api.post('/game/submit', async (c) => {
     const { date, difficulty } = await mutationTarget(
       matchId,
       userId,
-      requestedDifficulty(body)
+      requestedDifficulty(body),
+      requestedDate(body?.date)
     );
     const puzzle = await dailyPuzzle(date, difficulty);
     if (puzzle === null) return await gameUnavailable(c, date, difficulty);

@@ -4,7 +4,9 @@ const CHECKSUM = 'a'.repeat(64);
 const game = { id: 'game-1' };
 
 const mock = vi.hoisted(() => ({
-  runJob: vi.fn(async () => 'job-1'),
+  runJob: vi.fn(
+    async (_job: { name: string; data: unknown; runAt: Date }) => 'job-1'
+  ),
   seedBatch: vi.fn(async () => ({ nextCursor: 500, done: false, changed: 1 })),
   loadCorpus: vi.fn(async () => ({ version: 1 })),
   loadManifest: vi.fn<() => Promise<{ status: string; version: number }>>(
@@ -101,6 +103,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mock.loadManifest.mockResolvedValue({ status: 'ready', version: 1 });
   mock.loadDailyPostsEnabled.mockResolvedValue(false);
+  mock.generateDaily.mockResolvedValue({ status: 'generated' });
   mock.seedBatch.mockResolvedValue({
     nextCursor: 500,
     done: false,
@@ -234,6 +237,67 @@ describe('scheduler routes', () => {
 
     expect(response.status).toBe(400);
     expect(mock.generateDaily).not.toHaveBeenCalled();
+  });
+
+  it('retries a failed rebuild date', async () => {
+    mock.generateDaily.mockResolvedValue({ status: 'failed' });
+    const data = {
+      dates: ['2026-11-28'],
+      index: 0,
+      batch: 'batch-1',
+    };
+    const response = await post('/daily-games-rebuild', data);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: 'ok',
+      outcome: 'rebuilt',
+      date: '2026-11-28',
+      generated: 0,
+      failed: 3,
+      retrying: true,
+    });
+    expect(mock.runJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'daily-games-rebuild',
+        data: { ...data, attempt: 1 },
+      })
+    );
+    const retry = mock.runJob.mock.calls.at(-1)?.[0];
+    expect((retry?.runAt.getTime() ?? 0) - Date.now()).toBeGreaterThan(
+      59_000
+    );
+  });
+
+  it('stops retrying a rebuild after the budget', async () => {
+    mock.generateDaily.mockResolvedValue({ status: 'failed' });
+    const response = await post('/daily-games-rebuild', {
+      dates: ['2026-11-28'],
+      index: 0,
+      batch: 'batch-1',
+      attempt: 2,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: 'ok',
+      outcome: 'rebuilt',
+      date: '2026-11-28',
+      generated: 0,
+      failed: 3,
+    });
+    expect(mock.runJob).not.toHaveBeenCalled();
+  });
+
+  it('rejects an oversized rebuild retry', async () => {
+    const response = await post('/daily-games-rebuild', {
+      dates: ['2026-11-28'],
+      index: 0,
+      batch: 'batch-1',
+      attempt: 3,
+    });
+
+    expect(response.status).toBe(400);
   });
 
   it('defers a rebuild while the corpus is not ready', async () => {

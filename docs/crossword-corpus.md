@@ -187,6 +187,12 @@ and category memberships in bounded 500-answer cleanup batches. The final
 transaction publishes the ready manifest, making the whole seed visible to
 generators at once.
 
+An interrupted `seeding` manifest is recoverable. The seed lock serializes
+writers, so a new batch may take over a `seeding` manifest with a lower or
+equal version (for example after a rollback). A `ready` manifest only accepts a
+strictly higher version: editing the bundled seed without bumping its version
+is reported and skipped, and the current corpus keeps serving games.
+
 Corpus keys remain separate from `games:*` keys. Corpus updates affect future
 procedural generation and never mutate an already published daily game.
 

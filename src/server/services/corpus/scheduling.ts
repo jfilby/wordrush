@@ -23,14 +23,22 @@ export const queueCorpusSeed = async (options: {
 }): Promise<boolean> => {
   const metadata = seedCorpusMetadata();
   const current = await loadCorpusManifest(options.store);
-  if (current !== null && current.version > metadata.version) return false;
-  if (
-    current?.status === 'ready' &&
-    current.version === metadata.version &&
-    current.checksum === metadata.checksum
-  ) {
-    return false;
+  if (current?.status === 'ready') {
+    // A completed newer corpus is authoritative until a later version ships.
+    if (current.version >= metadata.version) {
+      if (
+        current.version === metadata.version &&
+        current.checksum !== metadata.checksum
+      ) {
+        console.error(
+          'Corpus content changed without advancing its version; ' +
+            'bump the seed version to apply it.'
+        );
+      }
+      return false;
+    }
   }
+  // Missing, interrupted, or older corpora all get a fresh seed chain.
   await options.schedule({
     name: 'corpus-seed',
     data: { cursor: 0, ...metadata, maintain: options.maintain ?? true },

@@ -147,7 +147,8 @@ ready --explicit moderator force--> generating
   and registry members, ready status, recovery clear, old state reset, and lock
   release. A failed `WATCH`/`EXEC` leaves the publish unconfirmed; the worker
   re-reads and retries. A present game key with missing derived keys is
-  repaired from the game key by maintenance.
+  repaired from the game key by the next maintenance run, which also drops
+  ready or recovery members that no longer match a stored game.
 - **failed**: no new game or upcoming member is published. Error, finish time,
   and attempt count remain available for monitoring. The next maintenance run
   retries it automatically.
@@ -167,25 +168,34 @@ Only a validated candidate can reach the transaction.
 ## Scheduling and bounds
 
 `daily-maintenance` runs on the Devvit Scheduler cron `0 */6 * * *`. It performs
-only bounded work: register the 12 horizon members, read the 12 game keys,
-queue at most one missing/invalid variant per member, process up to 50
-retention records, and delete the pre-per-player shared solo keys once for the
-retained dates. The one-time purge records `games:state:legacy-solo-purge:v1`
-so later runs skip it. Slow generation happens in separate one-off
-`daily-game-generation` jobs with a 25-second timeout and per-date locks.
+only bounded work: register the 12 horizon members, reconcile the ready and
+recovery indexes for the 17-date window, read the 12 horizon game keys, queue
+missing/invalid variants, process up to 50 retention records, and delete the
+pre-per-player shared solo keys once for the retained dates. The one-time purge
+records `games:state:legacy-solo-purge:v1` so later runs skip it. Slow
+generation happens in separate one-off `daily-game-generation` jobs with a
+25-second timeout and per-date locks.
 
-The chain rebuilds one date per `daily-games-rebuild` job, so each date sees
-the games already published for the others. The menu action refuses to start
-while the corpus is not `ready`.
+Rebuilds run one date per `daily-games-rebuild` job, so each date sees the
+games already published for the others. All date jobs are queued before
+anything is deleted: a failed queue leaves every game intact, and one failed
+job cannot strand the dates after it. The first job starts after the wipe has
+had 30 seconds to finish. A date with any failed variant is retried up to two
+times, 60 seconds apart, before the rebuild gives up. The menu action refuses
+to start while the corpus is not `ready`.
 
 Install and upgrade queue corpus seeding. While the corpus is `seeding`,
 maintenance defers game generation but still performs retention cleanup; the
-final seed batch queues maintenance, which fills the horizon. Stale generation
-jobs also return `deferred` instead of recording false failures. Moderators can
-run **Seed crossword corpus**, **Regenerate a daily game**, and **Wipe and
-rebuild all daily games** from the subreddit menu. Regeneration requires a UTC
-date and difficulty; replacing an existing game requires the explicit force
-toggle.
+final seed batch queues maintenance, which fills the horizon. Once the manifest
+is `ready`, a queued seed no longer blocks maintenance: the current corpus keeps
+generating games until the new seed commits. A content-only seed change is
+reported and skipped until its version advances, and a stuck `seeding` manifest
+may be superseded by any bundled version, including a rollback. Stale
+generation jobs also return `deferred` instead of recording false failures.
+Moderators can run **Seed crossword corpus**, **Regenerate a daily game**, and
+**Wipe and rebuild all daily games** from the subreddit menu. Regeneration
+requires a UTC date and difficulty; replacing an existing game requires the
+explicit force toggle.
 
 ## Player retrieval and recovery
 
@@ -212,12 +222,13 @@ mutations behave the same way when their daily game is unavailable.
   Jobs are staggered, use a fresh batch seed, and keep each old game live until
   its replacement is ready. A ten-minute lock prevents duplicate bulk queues.
 - **Wipe and rebuild all daily games**: requires explicit confirmation. It
-  deletes the 14 retained dates and 3 upcoming dates, including generation
-  status, locks, player state, and AI leaderboard entries, then queues a
-  chained `daily-games-rebuild` job. Each job rebuilds one date (all three
-  difficulties) and schedules the next second. The order is today, the three
-  future dates, then previous dates newest-first, so today returns first. A
-  30-minute `games:lock:rebuild-all` token prevents duplicate rebuilds.
+  queues one rebuild job per date first, then deletes the 14 retained dates and
+  3 upcoming dates, including generation status, locks, player state, and AI
+  leaderboard entries. Each job rebuilds one date (all three difficulties);
+  the order is today, the three future dates, then previous dates
+  newest-first, so today returns first. A failed wipe still leaves the queued
+  rebuilds running. A 30-minute `games:lock:rebuild-all` token prevents
+  duplicate rebuilds.
 
 All menu entries are declared `forUserType: "moderator"` in `devvit.json` and
 use internal endpoints.

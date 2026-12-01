@@ -22,6 +22,7 @@ import {
   recentlyUsedAnswers,
 } from '../services/dailyGames/storage';
 import {
+  MAX_REBUILD_RETRIES,
   parseDailyGameTaskData,
   parseDailyGamesRebuildTaskData,
 } from '../services/dailyGames/types';
@@ -221,11 +222,20 @@ schedulerRoutes.post('/daily-games-rebuild', async (c) => {
       }
     }
     const nextIndex = data.index + 1;
+    const attempt = data.attempt ?? 0;
+    let retrying = false;
     if (nextIndex < data.dates.length) {
       await scheduler.runJob({
         name: 'daily-games-rebuild',
         data: { ...data, index: nextIndex },
         runAt: new Date(Date.now() + 1000),
+      });
+    } else if (failed > 0 && attempt < MAX_REBUILD_RETRIES) {
+      retrying = true;
+      await scheduler.runJob({
+        name: 'daily-games-rebuild',
+        data: { ...data, attempt: attempt + 1 },
+        runAt: new Date(Date.now() + 60_000),
       });
     } else {
       console.info('Daily games rebuild finished', { batch: data.batch });
@@ -236,6 +246,7 @@ schedulerRoutes.post('/daily-games-rebuild', async (c) => {
       date,
       generated,
       failed,
+      ...(retrying ? { retrying: true } : {}),
     });
   } catch (error) {
     console.error('Daily games rebuild failed', error);

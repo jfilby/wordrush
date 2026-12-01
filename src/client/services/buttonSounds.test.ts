@@ -4,6 +4,7 @@ import { ButtonSounds, setButtonSoundsEnabled } from './buttonSounds';
 
 const setupAudio = () => {
   const start = vi.fn();
+  let contexts = 0;
   const gainParams: {
     value: number;
     cancelScheduledValues: ReturnType<typeof vi.fn>;
@@ -18,6 +19,9 @@ const setupAudio = () => {
   vi.stubGlobal(
     'AudioContext',
     class {
+      constructor() {
+        contexts += 1;
+      }
       state = 'suspended';
       currentTime = 3;
       destination = {};
@@ -45,7 +49,7 @@ const setupAudio = () => {
       });
     }
   );
-  return { start, fetchMock, gainParams };
+  return { start, fetchMock, gainParams, contexts: () => contexts };
 };
 
 describe('ButtonSounds', () => {
@@ -79,6 +83,16 @@ describe('ButtonSounds', () => {
       sounds.load('/sounds/hi75-soft.mp3', 7),
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one audio context across sprite instances', async () => {
+    const { contexts } = setupAudio();
+    const first = new ButtonSounds();
+    const second = new ButtonSounds();
+    await first.load('/sounds/a.mp3', 2);
+    await second.load('/sounds/b.mp3', 2);
+
+    expect(contexts()).toBe(1);
   });
 
   it('mutes new and already-playing tile sounds', async () => {

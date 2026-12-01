@@ -15,6 +15,7 @@ import {
   purgeLegacySoloState,
   recoverableTargets,
   registerTargets,
+  repairDailyIndexes,
   type DailyGameRedis,
 } from './storage';
 import type { DailyGameTaskData, DailyGamesRebuildTaskData } from './types';
@@ -29,6 +30,9 @@ export const BULK_REGENERATION_LOCK_KEY = 'games:lock:regenerate-all';
 const BULK_REGENERATION_LOCK_SECONDS = 600;
 export const BULK_REBUILD_LOCK_KEY = 'games:lock:rebuild-all';
 const BULK_REBUILD_LOCK_SECONDS = 30 * 60;
+/** Gives the destructive clear time to finish before rebuilds start. */
+const REBUILD_DELAY_MS = 30_000;
+const REBUILD_STAGGER_MS = 1000;
 
 type MaintenanceOptions = {
   store: DailyGameRedis;
@@ -46,6 +50,11 @@ export const runDailyMaintenance = async (
   const now = options.now ?? new Date();
   const targets = dailyGameTargets(now);
   await registerTargets(options.store, targets);
+  try {
+    await repairDailyIndexes(options.store, now);
+  } catch (error) {
+    console.error('Daily game index repair failed', error);
+  }
   const missing = await missingDailyGames(options.store, now);
   const recovery = await recoverableTargets(options.store, now);
   const queued = [
@@ -163,8 +172,10 @@ export const schedulePublishedDailyGameRegeneration = async (options: {
 };
 
 /**
- * Wipes every retained and upcoming game, then queues a rebuild chain.
- * Today is rebuilt first so the current puzzle returns quickly.
+ * Wipes every retained and upcoming game, then rebuilds each date.
+ * Rebuild jobs are queued before anything is deleted, so a scheduling
+ * failure leaves the existing games untouched. Each date is its own job,
+ * so one failed link cannot strand the dates after it.
  */
 export const scheduleDailyGamesRebuild = async (options: {
   store: DailyGameRedis;
@@ -186,12 +197,25 @@ export const scheduleDailyGamesRebuild = async (options: {
       ...dates.filter((date) => date > today),
       ...dates.filter((date) => date < today).reverse(),
     ];
-    const { cleared } = await clearAllDailyGames(options.store, now);
-    await options.schedule({
-      name: 'daily-games-rebuild',
-      data: { dates: ordered, index: 0, batch: `${now.getTime()}` },
-      runAt: new Date(now.getTime() + 1000),
-    });
+    const batch = `${now.getTime()}`;
+    for (let index = 0; index < ordered.length; index += 1) {
+      const date = ordered[index];
+      if (date === undefined) continue;
+      await options.schedule({
+        name: 'daily-games-rebuild',
+        data: { dates: [date], index: 0, batch },
+        runAt: new Date(
+          now.getTime() + REBUILD_DELAY_MS + index * REBUILD_STAGGER_MS
+        ),
+      });
+    }
+    let cleared = 0;
+    try {
+      cleared = (await clearAllDailyGames(options.store, now)).cleared;
+    } catch (error) {
+      // Rebuild jobs already own the recovery; keep them running.
+      console.error('Daily game wipe failed after queueing rebuilds', error);
+    }
     return { dates: ordered.length, cleared };
   } catch (error) {
     await options.store.del(BULK_REBUILD_LOCK_KEY).catch(() => undefined);

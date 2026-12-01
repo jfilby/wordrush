@@ -19,14 +19,11 @@ import {
   playerWordSounds,
   rackSounds,
 } from '../services/buttonSounds';
-
-type BoardTile = {
-  id: string;
-  letter: string;
-  /** -1 puts the tile in the rack; otherwise it sits on the board. */
-  row: number;
-  col: number;
-};
+import {
+  dropAction,
+  openDropCells,
+  type BoardTile,
+} from './dragDrop';
 
 type BoardState = { tiles: BoardTile[] };
 
@@ -127,22 +124,6 @@ const wordRect = (cells: readonly CellPos[]) => {
   };
 };
 
-/** Maps a pointer position to a grid square using the SVG viewBox. */
-const cellAt = (
-  point: { x: number; y: number },
-  rect: DOMRect,
-  width: number,
-  height: number,
-  size: number
-): CellPos | null => {
-  const x = ((point.x - rect.left) / rect.width) * width;
-  const y = ((point.y - rect.top) / rect.height) * height;
-  const col = Math.round((x - BOARD_X - CELL / 2) / (CELL + GAP));
-  const row = Math.round((y - BOARD_Y - CELL / 2) / (CELL + GAP));
-  if (row < 0 || col < 0 || row >= size || col >= size) return null;
-  return { row, col };
-};
-
 /** Moves a rack tile onto a cell, replacing anything already there. */
 const placeTile = (
   state: BoardState,
@@ -214,8 +195,6 @@ export const DragBoard = ({
     [letters, rack, placements]
   );
   const state = useMemo(() => ({ tiles }), [tiles]);
-  const svg = useRef<SVGSVGElement | null>(null);
-  const pointer = useRef<{ x: number; y: number } | null>(null);
   const dragging = useRef<string | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -423,14 +402,16 @@ export const DragBoard = ({
                   dragologyOnDrag={
                     movable
                       ? () => {
-                          const targets = puzzle.cells
-                            .filter((cell) => !cell.block)
-                            .map((cell) =>
-                              d.dropTarget(
-                                `cell-${cell.row}-${cell.col}`,
-                                placeTile(view, tile.id, cell)
-                              )
-                            );
+                          const targets = openDropCells(
+                            puzzle,
+                            view.tiles,
+                            tile.id
+                          ).map((cell) =>
+                            d.dropTarget(
+                              `cell-${cell.row}-${cell.col}`,
+                              placeTile(view, tile.id, cell)
+                            )
+                          );
                           return d
                             .closest([
                               ...targets,
@@ -662,7 +643,6 @@ export const DragBoard = ({
   return (
     <div className="mx-auto w-full max-w-[420px]">
       <svg
-        ref={svg}
         viewBox={`0 0 ${baseWidth} ${baseHeight}`}
         className="w-full touch-none select-none overflow-visible"
         role={swapMode ? 'group' : 'img'}
@@ -677,10 +657,6 @@ export const DragBoard = ({
               ? (event.target.closest('[id]')?.id ?? null)
               : null;
           dragging.current = tiles.some((tile) => tile.id === id) ? id : null;
-          pointer.current = { x: event.clientX, y: event.clientY };
-        }}
-        onPointerMoveCapture={(event) => {
-          pointer.current = { x: event.clientX, y: event.clientY };
         }}
       >
         <DraggableRenderer
@@ -688,36 +664,21 @@ export const DragBoard = ({
           state={state}
           width={baseWidth}
           height={baseHeight}
-          onDropState={() => {
+          onDropState={(dropState: BoardState) => {
             dragCells.current = null;
             const id = dragging.current;
             dragging.current = null;
-            const point = pointer.current;
-            const rect = svg.current?.getBoundingClientRect();
-            if (!id || !point || !rect) return;
-            const tile = state.tiles.find((item) => item.id === id);
-            if (!tile) return;
-            const pos = cellAt(point, rect, baseWidth, baseHeight, puzzle.size);
-            const cell = pos
-              ? puzzle.cells[pos.row * puzzle.size + pos.col]
-              : undefined;
-            const open =
-              pos !== null &&
-              cell !== undefined &&
-              !cell.block &&
-              letters[pos.row]?.[pos.col] === EMPTY;
-            if (open && pos) {
-              if (tile.row >= 0) onMoveTile(id, pos);
-              else onPlaceTile(id, pos);
+            if (!id) return;
+            const action = dropAction(state.tiles, dropState.tiles, id);
+            if (action.kind === 'return') {
+              onReturnTile(id);
+              void rackSounds.playRelease();
+            } else if (action.kind === 'move') {
+              onMoveTile(id, action.pos);
               void gridSounds.playRelease();
-              return;
-            }
-            if (tile.row >= 0) {
-              const y = ((point.y - rect.top) / rect.height) * baseHeight;
-              if (y >= rackY - 12) {
-                onReturnTile(id);
-                void rackSounds.playRelease();
-              }
+            } else if (action.kind === 'place') {
+              onPlaceTile(id, action.pos);
+              void gridSounds.playRelease();
             }
           }}
         />

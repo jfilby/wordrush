@@ -132,6 +132,7 @@ export const recordAiResult = async (
   if (!Number.isFinite(score)) return null;
 
   const finalScore = Math.floor(score);
+  if (finalScore <= 0) return null;
   const finalBenchmark = Math.floor(benchmark);
   const outcome =
     finalScore > finalBenchmark

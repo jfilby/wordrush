@@ -91,6 +91,11 @@ type GameView = {
   swapTurn: (swapIds: readonly string[]) => Promise<boolean>;
   canSwap: boolean;
   canEndTurn: boolean;
+  sessionId: number;
+  completion: GameResponse['completion'];
+  submitFailed: boolean;
+  submit: () => Promise<void>;
+  restart: () => Promise<void>;
 };
 
 let game: GameView | null = null;
@@ -123,6 +128,7 @@ describe('useGame', () => {
   let turnError: string | null;
   let failNextSave: boolean;
   let failNextJoin: boolean;
+  let failNextSubmit: boolean;
   let failAiLoad: boolean;
 
   beforeEach(() => {
@@ -146,11 +152,13 @@ describe('useGame', () => {
     turnError = null;
     failNextSave = false;
     failNextJoin = false;
+    failNextSubmit = false;
     failAiLoad = false;
 
     loaded = {
       type: 'game',
       difficulty: 'easy',
+      date: '2026-11-14',
       puzzle: toPuzzleView(crossword),
       letters: board('...', '...', '...'),
       rack: makeRack(),
@@ -192,6 +200,7 @@ describe('useGame', () => {
           return json(matchmaking);
         }
         if (url === '/api/match/cancel') return json({ type: 'idle' });
+        if (url === '/api/game/restart') return json({ ...loaded });
         if (url === '/api/game/difficulty') {
           const body: { difficulty: Difficulty } = JSON.parse(
             String(init?.body)
@@ -243,6 +252,16 @@ describe('useGame', () => {
           return json({ type: 'saved' });
         }
         if (url.endsWith('/api/game/submit')) {
+          if (failNextSubmit) {
+            failNextSubmit = false;
+            return new Response(
+              JSON.stringify({ type: 'error', message: 'Server unavailable' }),
+              {
+                status: 500,
+                headers: { 'Content-Type': 'application/json' },
+              }
+            );
+          }
           const body = JSON.parse(String(init?.body)) as { letters: string[] };
           submits.push(body.letters);
           return json({
@@ -314,6 +333,20 @@ describe('useGame', () => {
       });
     }
   };
+
+  it('gives a restarted game a new sound session', async () => {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    const before = game?.sessionId ?? 0;
+
+    await act(async () => {
+      await game?.restart();
+    });
+
+    expect(game?.sessionId).toBe(before + 1);
+  });
 
   it('switches difficulty after saving pending progress', async () => {
     await act(async () => {
@@ -453,6 +486,61 @@ describe('useGame', () => {
     expect(submits).toEqual([fullBoard]);
   });
 
+  it('does not submit restored pending placements before judging', async () => {
+    const full = board('CAT', 'ARE', 'TEA', '###ON#', '####IN', '##UP##');
+    loaded = {
+      ...loaded,
+      letters: full,
+      rack: [],
+      pending: { '2:0': 'tile-2' },
+    };
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+
+    expect(game?.placements).toEqual({ '2:0': 'tile-2' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(submits).toHaveLength(0);
+
+    await act(async () => {
+      await game?.endTurn();
+    });
+    expect(turns).toHaveLength(1);
+    expect(submits).toEqual([full]);
+  });
+
+  it('offers a manual retry after a failed final submit', async () => {
+    const full = board('CAT', 'ARE', 'TEA', '###ON#', '####IN', '##UP##');
+    loaded = { ...loaded, letters: full };
+    failNextSubmit = true;
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    for (let step = 0; step < 10 && game?.submitFailed !== true; step += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+
+    expect(submits).toHaveLength(0);
+    expect(game?.submitFailed).toBe(true);
+
+    await act(async () => {
+      await game?.submit();
+    });
+    const submitCall = vi.mocked(fetch).mock.calls.find(([input]) =>
+      String(input).endsWith('/api/game/submit')
+    );
+    expect(String(submitCall?.[1]?.body)).toContain('"date":"2026-11-14"');
+    expect(submits).toHaveLength(1);
+    expect(game?.completion).not.toBeNull();
+    expect(game?.submitFailed).toBe(false);
+  });
+
   it('locks letters that were judged at the end of a turn', async () => {
     await act(async () => {
       root.render(createElement(Probe));
@@ -524,6 +612,32 @@ describe('useGame', () => {
       .mock.calls.find(([input]) => String(input).endsWith('/api/game/turn'));
     expect(String(turn?.[1]?.body)).toContain('"difficulty":"easy"');
     expect(turns.at(-1)?.letters).toEqual(board('C..', '...', '...'));
+  });
+
+  it('tags solo mutations with the puzzle date', async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+
+    const calls = vi.mocked(fetch).mock.calls;
+    const save = calls.find(([input]) =>
+      String(input).endsWith('/api/game/letters')
+    );
+    expect(String(save?.[1]?.body)).toContain('"date":"2026-11-14"');
+
+    await act(async () => {
+      await game?.endTurn();
+    });
+    const turn = vi.mocked(fetch).mock.calls.find(([input]) =>
+      String(input).endsWith('/api/game/turn')
+    );
+    expect(String(turn?.[1]?.body)).toContain('"date":"2026-11-14"');
   });
 
   it('waits for an in-flight save before ending the turn', async () => {
@@ -891,6 +1005,35 @@ describe('useGame', () => {
     expect(saves).toHaveLength(2);
     expect(String(saves[1]?.[1]?.body)).toContain('C');
     expect(game?.mode).toBe('waiting');
+  });
+
+  it('retries a failed save while the board is idle', async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    await settle();
+    failNextSave = true;
+    act(() => game?.placeTile('tile-0', { row: 0, col: 0 }));
+    const saveCalls = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([input]) =>
+          String(input).endsWith('/api/game/letters')
+        );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(saveCalls()).toHaveLength(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(saveCalls()).toHaveLength(2);
   });
 
   it('ignores a stale poll that arrives during a newer turn', async () => {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { RedisClient } from '@devvit/web/server';
 import type { GameResponse, MatchmakingResponse } from '../../../shared/api';
 import { toPuzzleView, type Crossword } from '../../../shared/crossword';
+import { retentionStart } from '../../../shared/dailyGame';
 import type { Difficulty } from '../../../shared/difficulty';
 import { isDifficulty } from '../../../shared/difficulty';
 import {
@@ -19,6 +20,7 @@ import {
 } from '../../core/game';
 import {
   isMatchMember,
+  MATCH_DATA_TTL_SECONDS,
   readMatch,
   toMatchView,
   type MatchPlayer,
@@ -67,6 +69,10 @@ type PuzzleLoader = (
 export const MATCH_LOCK_SECONDS = 10;
 export const TICKET_TTL_MS = 10 * 60 * 1000;
 const QUEUE_SCAN_LIMIT = 50;
+/** Queue hashes and order sets live for the day plus a retry window. */
+const QUEUE_TTL_SECONDS = 2 * 24 * 60 * 60;
+/** A waiting pointer outlives its ticket a little so cleanup can read it. */
+const ACTIVE_TICKET_TTL_SECONDS = Math.ceil(TICKET_TTL_MS / 1000) + 60;
 
 const activeKey = (postId: string, userId: string): string =>
   `matches:active:${postId}:${userId}`;
@@ -192,9 +198,15 @@ const clearIfCurrent = async (
   userId: string,
   raw: string | undefined
 ): Promise<void> => {
-  if ((await store.get(activeKey(postId, userId))) === raw) {
-    await store.del(activeKey(postId, userId));
+  const key = activeKey(postId, userId);
+  const tx = await store.watch(key);
+  if ((await store.get(key)) !== raw) {
+    await tx.unwatch();
+    return;
   }
+  await tx.multi();
+  await tx.del(key);
+  await tx.exec();
 };
 
 const removeTicket = async (
@@ -202,13 +214,21 @@ const removeTicket = async (
   ticket: QueueTicket
 ): Promise<void> => {
   const dataKey = queueKey(ticket.postId, ticket.date, ticket.difficulty);
-  const queued = parseTicket(await store.hGet(dataKey, ticket.userId));
-  if (queued === null || queued.ticketId !== ticket.ticketId) return;
-  await store.hDel(dataKey, [ticket.userId]);
-  await store.zRem(
-    queueOrderKey(ticket.postId, ticket.date, ticket.difficulty),
-    [ticket.userId]
+  const orderKey = queueOrderKey(
+    ticket.postId,
+    ticket.date,
+    ticket.difficulty
   );
+  const tx = await store.watch(dataKey, orderKey);
+  const queued = parseTicket(await store.hGet(dataKey, ticket.userId));
+  if (queued === null || queued.ticketId !== ticket.ticketId) {
+    await tx.unwatch();
+    return;
+  }
+  await tx.multi();
+  await tx.hDel(dataKey, [ticket.userId]);
+  await tx.zRem(orderKey, [ticket.userId]);
+  await tx.exec();
 };
 
 const publishTicket = async (
@@ -229,6 +249,9 @@ const publishTicket = async (
   await tx.hSet(dataKey, { [ticket.userId]: JSON.stringify(ticket) });
   await tx.zAdd(orderKey, { member: ticket.userId, score: ticket.joinedAt });
   await tx.set(active, JSON.stringify(ticket));
+  await tx.expire(active, ACTIVE_TICKET_TTL_SECONDS);
+  await tx.expire(dataKey, QUEUE_TTL_SECONDS);
+  await tx.expire(orderKey, QUEUE_TTL_SECONDS);
   if ((await tx.exec()) === null) {
     throw new Error('Matchmaking is already in progress');
   }
@@ -275,34 +298,47 @@ export const getActiveMatchmaking = async (
   store: MatchmakingStore,
   postId: string,
   userId: string,
-  now: number
-): Promise<ActiveMatchmaking | null> =>
-  await withPostLock(
-    store,
-    postId,
-    async () => {
-      const key = activeKey(postId, userId);
-      const raw = await store.get(key);
-      const active = parseActive(raw);
-      if (active === null) {
-        await clearIfCurrent(store, postId, userId, raw);
-        return null;
-      }
-      if (active.kind === 'waiting') {
-        if (active.ticket.expiresAt > now) return active;
-        await removeTicket(store, active.ticket);
-        await clearIfCurrent(store, postId, userId, raw);
-        return null;
-      }
-      const match = await readMatch(store, active.matchId);
-      if (match === null) {
-        await clearIfCurrent(store, postId, userId, raw);
-        return null;
-      }
-      return active;
-    },
-    now
-  );
+  now: number,
+  seedFor?: (date: string, difficulty: Difficulty) => Promise<string | undefined>
+): Promise<ActiveMatchmaking | null> => {
+  const key = activeKey(postId, userId);
+  const raw = await store.get(key);
+  const active = parseActive(raw);
+  if (active === null) {
+    await clearIfCurrent(store, postId, userId, raw);
+    return null;
+  }
+  if (active.kind === 'waiting') {
+    if (active.ticket.expiresAt > now) return active;
+    await removeTicket(store, active.ticket);
+    await clearIfCurrent(store, postId, userId, raw);
+    return null;
+  }
+  const match = await readMatch(store, active.matchId);
+  if (match === null) {
+    await clearIfCurrent(store, postId, userId, raw);
+    return null;
+  }
+  // A match outlives its puzzle only briefly. Drop stale pointers so a
+  // retained-but-unavailable match cannot trap the game view.
+  if (
+    match.postId !== postId ||
+    match.date < retentionStart(new Date(now))
+  ) {
+    await clearIfCurrent(store, postId, userId, raw);
+    return null;
+  }
+  const currentSeed = await seedFor?.(match.date, match.difficulty);
+  if (
+    currentSeed !== undefined &&
+    match.gameSeed !== undefined &&
+    currentSeed !== match.gameSeed
+  ) {
+    await clearIfCurrent(store, postId, userId, raw);
+    return null;
+  }
+  return active;
+};
 
 const gameForViewer = (
   snapshot: MatchGameSnapshot,
@@ -312,9 +348,11 @@ const gameForViewer = (
   type: 'game',
   mode: 'human',
   difficulty: snapshot.match.difficulty,
+  date: snapshot.match.date,
   puzzle: toPuzzleView(snapshot.puzzle),
   letters: snapshot.attempt.letters,
   rack: snapshot.attempt.rack,
+  pending: snapshot.attempt.pending,
   pileCount: snapshot.attempt.pileCount,
   turn: snapshot.attempt.turn,
   score: snapshot.attempt.score,
@@ -359,6 +397,7 @@ export const joinMatchmaking = async (params: {
   difficulty: Difficulty;
   userId: string;
   username: string;
+  gameSeed: string;
   puzzle: Crossword;
   loadPuzzle: PuzzleLoader;
   now: number;
@@ -370,6 +409,7 @@ export const joinMatchmaking = async (params: {
     difficulty,
     userId,
     username,
+    gameSeed,
     puzzle,
     loadPuzzle,
     now,
@@ -458,6 +498,7 @@ export const joinMatchmaking = async (params: {
           difficulty,
           matchId,
           postId,
+          gameSeed,
           players,
           puzzle,
           now,
@@ -494,6 +535,8 @@ export const joinMatchmaking = async (params: {
       await tx.zRem(orderKey, [waiting.userId]);
       await tx.set(waitingActiveKey, activeValue(matchActive));
       await tx.set(joiningActiveKey, activeValue(matchActive));
+      await tx.expire(waitingActiveKey, MATCH_DATA_TTL_SECONDS);
+      await tx.expire(joiningActiveKey, MATCH_DATA_TTL_SECONDS);
       if ((await tx.exec()) === null) {
         await deleteMatchGame(
           matchId,

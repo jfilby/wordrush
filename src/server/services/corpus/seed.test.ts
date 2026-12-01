@@ -125,4 +125,42 @@ describe('corpus seed scheduling', () => {
     await expect(queueCorpusSeed({ store, schedule })).resolves.toBe(false);
     expect(schedule).not.toHaveBeenCalled();
   });
+
+  it('does not queue changed content without a version bump', async () => {
+    const store = createMemoryRedis(NOW);
+    const schedule = vi.fn<ScheduleCorpusJob>(async () => 'job-3');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await store.set(
+      CORPUS_VERSION_KEY,
+      JSON.stringify({
+        ...seedCorpusMetadata(),
+        status: 'ready',
+        checksum: 'f'.repeat(64),
+        seededAt: NOW,
+      })
+    );
+
+    await expect(queueCorpusSeed({ store, schedule })).resolves.toBe(false);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('queues a rollback while a newer seed is stuck', async () => {
+    const store = createMemoryRedis(NOW);
+    const schedule = vi.fn<ScheduleCorpusJob>(async () => 'job-4');
+    const metadata = seedCorpusMetadata();
+    await store.set(
+      CORPUS_VERSION_KEY,
+      JSON.stringify({
+        ...metadata,
+        status: 'seeding',
+        version: metadata.version + 1,
+        seededAt: null,
+      })
+    );
+
+    await expect(
+      queueCorpusSeed({ store, schedule, now: new Date(NOW) })
+    ).resolves.toBe(true);
+    expect(schedule).toHaveBeenCalledOnce();
+  });
 });

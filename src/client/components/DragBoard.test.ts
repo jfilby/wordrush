@@ -14,6 +14,11 @@ import {
 } from '../services/buttonSounds';
 import { testPuzzleSpec } from '../testPuzzle';
 import { DragBoard } from './DragBoard';
+import {
+  dropAction,
+  openDropCells,
+  type BoardTile,
+} from './dragDrop';
 
 vi.mock('../services/buttonSounds', () => ({
   gridSounds: { playRelease: vi.fn() },
@@ -325,5 +330,67 @@ describe('DragBoard motion', () => {
     expect(structure('tile-rack')).toEqual(onBoard);
 
     await act(async () => root.unmount());
+  });
+});
+
+describe('drag drop resolution', () => {
+  const tile = (
+    id: string,
+    letter: string,
+    row: number,
+    col: number
+  ): BoardTile => ({ id, letter, row, col });
+
+  it('places a rack tile on the resolved cell', () => {
+    const before = [tile('rack', 'C', -1, 0)];
+    const after = [tile('rack', 'C', 0, 0)];
+
+    expect(dropAction(before, after, 'rack')).toEqual({
+      kind: 'place',
+      pos: { row: 0, col: 0 },
+    });
+  });
+
+  it('moves a placed tile to another empty cell', () => {
+    const before = [tile('turn', 'C', 0, 0)];
+    const after = [tile('turn', 'C', 0, 1)];
+
+    expect(dropAction(before, after, 'turn')).toEqual({
+      kind: 'move',
+      pos: { row: 0, col: 1 },
+    });
+  });
+
+  it('returns a placed tile to the rack', () => {
+    const before = [tile('turn', 'C', 0, 0)];
+    const after = [tile('turn', 'C', -1, 0)];
+
+    expect(dropAction(before, after, 'turn')).toEqual({ kind: 'return' });
+  });
+
+  it('ignores a rack tile dropped back in the rack', () => {
+    const before = [tile('rack', 'C', -1, 0)];
+    const after = [tile('rack', 'C', -1, 0)];
+
+    expect(dropAction(before, after, 'rack')).toEqual({ kind: 'none' });
+  });
+
+  it('ignores a drop that resolves to the same cell', () => {
+    const before = [tile('turn', 'C', 0, 0)];
+    const after = [tile('turn', 'C', 0, 0)];
+
+    expect(dropAction(before, after, 'turn')).toEqual({ kind: 'none' });
+  });
+
+  it('offers only open cells, including the dragged tile cell', () => {
+    const cells = openDropCells(
+      puzzle,
+      [tile('turn', 'C', 0, 0), tile('other', 'A', 0, 1)],
+      'turn'
+    );
+
+    expect(cells).toContainEqual({ row: 0, col: 0 });
+    expect(cells).not.toContainEqual({ row: 0, col: 1 });
+    expect(cells).not.toContainEqual({ row: 0, col: 5 });
   });
 });

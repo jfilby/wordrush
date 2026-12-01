@@ -34,7 +34,9 @@ on different posts cannot be paired accidentally.
 ## Server rules
 
 - Reddit supplies the authenticated user id and username. Match requests never
-  accept either identity from the browser.
+  accept either identity from the browser. Guests can still play the AI game;
+  their match status is idle, and joining or cancelling a human match requires
+  a signed-in user.
 - A user has at most one active queue ticket or match per post. Repeating
   **Play vs human** is idempotent; switching modes first leaves the old search
   or match.
@@ -58,6 +60,11 @@ on different posts cannot be paired accidentally.
 - Match state records the last turn time, the leaving player, and whether a
   forfeit was decided, so expiry or reconnects cannot decide the same match
   twice.
+- Match metadata, boards, attempts, both active pointers, and queue entries
+  expire (16 days, the waiting-ticket lifetime, and 2 days respectively). A
+  pointer whose match date leaves retention, or whose puzzle seed changed
+  (forced replacement), is cleared; the match is void and the player returns
+  to the AI game.
 - Expired waiting tickets and abandoned matches are recoverable. Expiration
   must not let a stale player overwrite a newer ticket or match.
 
@@ -68,7 +75,8 @@ The game view supports three explicit modes:
 - **AI game** — the existing single-player race against the WordRush AI.
 - **Waiting** — searching for an opponent, with elapsed wait time and cancel.
 - **Human game** — the shared match board, both real usernames, whose turn it
-  is, and a read-only state while the opponent plays.
+  is, and a read-only state while the opponent plays. Switching to the AI game
+  during an active match asks for confirmation before it ends the match.
 
 Polling stops when the view unmounts, the mode changes, or the match ends.
 Errors keep the last valid game visible and offer retry. Restart, difficulty

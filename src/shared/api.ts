@@ -108,6 +108,8 @@ export type GameResponse = {
   type: 'game';
   mode?: 'ai' | 'human';
   difficulty: Difficulty;
+  /** Puzzle date; clients send it back so a solve can cross UTC midnight. */
+  date?: string;
   puzzle: PuzzleView;
   /** Rows of `A`-`Z` letters, `.` empty, `#` block. */
   letters: string[];
@@ -115,6 +117,8 @@ export type GameResponse = {
   pileCount: number;
   /** Up to five letters the player can drag onto the board. */
   rack: RackTile[];
+  /** Unjudged placements: cell key to the rack tile that fills it. */
+  pending?: Record<string, string>;
   /** Starts at 1 and increments whenever a turn ends. */
   turn: number;
   /** Cumulative score: correct letters, completed words, and misses. */
@@ -132,11 +136,13 @@ export type SaveLettersRequest = {
   letters: string[];
   rack: RackTile[];
   difficulty?: Difficulty;
+  date?: string;
   matchId?: string;
 };
 
 export type RestartRequest = {
   difficulty?: Difficulty;
+  date?: string;
 };
 
 export type SaveLettersResponse = {
@@ -147,6 +153,7 @@ export type EndTurnRequest = {
   letters: string[];
   rack: RackTile[];
   difficulty?: Difficulty;
+  date?: string;
   matchId?: string;
 };
 
@@ -156,6 +163,7 @@ export type SwapRequest = {
   rack: RackTile[];
   swapIds: string[];
   difficulty?: Difficulty;
+  date?: string;
   matchId?: string;
 };
 
@@ -185,6 +193,7 @@ export type EndTurnResponse = {
 export type SubmitRequest = {
   letters: string[];
   difficulty?: Difficulty;
+  date?: string;
   matchId?: string;
 };
 

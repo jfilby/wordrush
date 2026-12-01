@@ -37,7 +37,7 @@ export const App = () => {
   const resultText = tied ? 'It’s a tie!' : playerWon ? 'You win!' : 'You lose';
   const gameId =
     game.status === 'ready' && game.puzzle
-      ? (game.match?.id ?? `ai:${game.startedAt}`)
+      ? (game.match?.id ?? `ai:${game.startedAt}:${game.sessionId}`)
       : null;
   const { soundEnabled, toggleSound } = useGameSounds({
     gameId,
@@ -55,6 +55,7 @@ export const App = () => {
   }, []);
   const [swapMode, setSwapMode] = useState(false);
   const [swapIds, setSwapIds] = useState<Set<string>>(() => new Set());
+  const [leaveMatchId, setLeaveMatchId] = useState<string | null>(null);
   const [leaderboardOpen, setLeaderboardOpen] = useState(
     () =>
       typeof window !== 'undefined' &&
@@ -104,6 +105,15 @@ export const App = () => {
       if (mode === game.mode || (mode === 'human' && game.mode === 'waiting')) {
         return;
       }
+      if (
+        mode === 'ai' &&
+        game.mode === 'human' &&
+        game.match?.status === 'active'
+      ) {
+        setLeaveMatchId(game.match.id);
+        return;
+      }
+      setLeaveMatchId(null);
       clearSwap();
       if (mode === 'human') void game.findMatch();
       else void game.cancelMatch();
@@ -294,7 +304,51 @@ export const App = () => {
           />
         </div>
 
+        {leaveMatchId !== null &&
+          leaveMatchId === game.match?.id &&
+          game.match?.status === 'active' && (
+            <Card className="p-4">
+              <p className="text-sm font-bold text-ink dark:text-neutral-50">
+                Leave this match?
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                Your opponent will see that you left and the match will end.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  onClick={() => {
+                    setLeaveMatchId(null);
+                    clearSwap();
+                    void game.cancelMatch();
+                  }}
+                  disabled={game.matching}
+                >
+                  Leave match
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => setLeaveMatchId(null)}
+                  disabled={game.matching}
+                >
+                  Stay
+                </Button>
+              </div>
+            </Card>
+          )}
+
         {game.notice && <Alert tone="error">{game.notice}</Alert>}
+
+        {game.submitFailed && !game.completion && (
+          <div className="flex justify-center">
+            <Button
+              variant="secondary"
+              onClick={() => void game.submit()}
+              disabled={game.submitting}
+            >
+              Retry submitting
+            </Button>
+          </div>
+        )}
 
         <RacePanel
           opponentName={game.opponent.username}

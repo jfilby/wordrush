@@ -84,18 +84,24 @@ export const generateDailyGame = async (
   const seed = options.seed ?? gameSeed(target);
   let token: string | null = null;
   let publishing = false;
+  let existing: DailyGame | null = null;
   try {
     token = await acquireGenerationLock(store, target, now());
     if (token === null) return { status: 'locked' };
 
-    const existing = await loadDailyGame(store, target.date, target.difficulty);
+    existing = await loadDailyGame(store, target.date, target.difficulty);
     if (existing !== null && !options.force) {
       await releaseGenerationLock(store, target, token);
       return { status: 'exists', game: existing };
     }
 
     const state = await markGenerating(store, target, token, now());
-    if (state === null) return { status: 'locked' };
+    if (state === null) {
+      await releaseGenerationLock(store, target, token).catch(
+        () => undefined
+      );
+      return { status: 'locked' };
+    }
     for (let attempt = 0; attempt < MAX_PUBLISH_ATTEMPTS; attempt += 1) {
       const attemptSeed = attempt === 0 ? seed : `${seed}:retry:${attempt}`;
       const candidate = validateCandidate(
@@ -115,8 +121,13 @@ export const generateDailyGame = async (
         return { status: 'generated', game: candidate };
       }
 
+      // A forced replacement keeps the old game live until the swap lands.
+      // Only accept a winner that is actually newer than the old game.
       const winner = await loadDailyGame(store, target.date, target.difficulty);
-      if (winner !== null) {
+      if (
+        winner !== null &&
+        (existing === null || winner.seed !== existing.seed)
+      ) {
         await releaseGenerationLock(store, target, token);
         return { status: 'exists', game: winner };
       }
@@ -130,7 +141,10 @@ export const generateDailyGame = async (
           target.date,
           target.difficulty
         ).catch(() => null);
-        if (committed !== null) {
+        if (
+          committed !== null &&
+          (existing === null || committed.seed !== existing.seed)
+        ) {
           await releaseGenerationLock(store, target, token).catch(
             () => undefined
           );

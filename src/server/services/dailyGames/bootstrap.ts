@@ -15,13 +15,18 @@ export const runDailyMaintenanceWhenReady = async (
   options: BootstrapOptions
 ): Promise<{ scheduled: number; failed: number; removed: number }> => {
   const now = options.now ?? new Date();
-  const queued = await queueCorpusSeed({
-    store: options.store,
-    schedule: options.scheduleCorpus,
-    now,
-  });
+  try {
+    await queueCorpusSeed({
+      store: options.store,
+      schedule: options.scheduleCorpus,
+      now,
+    });
+  } catch (error) {
+    // A broken seed request must not stop games from the current corpus.
+    console.error('Could not queue corpus seeding', error);
+  }
   const manifest = await loadCorpusManifest(options.store);
-  if (queued || manifest?.status !== 'ready') {
+  if (manifest?.status !== 'ready') {
     let removed = 0;
     try {
       removed = await cleanupExpiredGames(options.store, now);

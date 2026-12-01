@@ -16,9 +16,13 @@ export type DailyGamesRebuildTaskData = {
   dates: string[];
   index: number;
   batch: string;
+  /** Retries already spent for this job. */
+  attempt?: number;
 };
 
 const MAX_REBUILD_DATES = RETENTION_DAYS + GENERATION_HORIZON_DAYS;
+/** A failed date is retried twice before the chain gives up. */
+export const MAX_REBUILD_RETRIES = 2;
 
 export const parseDailyGamesRebuildTaskData = (
   value: unknown
@@ -36,6 +40,7 @@ export const parseDailyGamesRebuildTaskData = (
     if (!isUtcDate(date) || dates.includes(date)) return null;
     dates.push(date);
   }
+  const attempt = value.attempt === undefined ? 0 : value.attempt;
   if (
     typeof value.index !== 'number' ||
     !Number.isInteger(value.index) ||
@@ -43,11 +48,20 @@ export const parseDailyGamesRebuildTaskData = (
     value.index >= dates.length ||
     typeof value.batch !== 'string' ||
     value.batch.trim() === '' ||
-    value.batch.length > 64
+    value.batch.length > 64 ||
+    typeof attempt !== 'number' ||
+    !Number.isInteger(attempt) ||
+    attempt < 0 ||
+    attempt > MAX_REBUILD_RETRIES
   ) {
     return null;
   }
-  return { dates, index: value.index, batch: value.batch };
+  return {
+    dates,
+    index: value.index,
+    batch: value.batch,
+    ...(attempt === 0 ? {} : { attempt }),
+  };
 };
 
 export const parseDailyGameTaskData = (

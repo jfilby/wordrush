@@ -18,6 +18,7 @@ const gameState: ReturnType<typeof useGame> = {
   waitingSince: 0,
   matching: false,
   puzzle,
+  date: null,
   letters: emptyGrid(puzzle),
   rack: [{ id: 'r1', letter: 'A' }],
   placements: {},
@@ -41,6 +42,9 @@ const gameState: ReturnType<typeof useGame> = {
   canSwitchDifficulty: true,
   selectDifficulty: noop,
   submitting: false,
+  submitFailed: false,
+  submit: noop,
+  sessionId: 0,
   endingTurn: false,
   restarting: false,
   currentEntry: puzzle.entries[0] ?? null,
@@ -247,6 +251,42 @@ describe('App', () => {
         (button) => button.textContent === 'End turn→'
       )
     ).toBe(false);
+  });
+
+  it('asks before leaving an active match', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const cancelMatch = vi.fn(async () => {});
+    gameState.mode = 'human';
+    gameState.cancelMatch = cancelMatch;
+    gameState.match = {
+      id: 'match-1',
+      status: 'active',
+      revision: 1,
+      yourTurn: true,
+      startedAt: 0,
+    };
+    await mountApp();
+
+    const ai = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'VS AI'
+    );
+    await act(async () => ai?.click());
+    expect(cancelMatch).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Leave this match?');
+
+    const stay = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stay'
+    );
+    await act(async () => stay?.click());
+    expect(cancelMatch).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain('Leave this match?');
+
+    await act(async () => ai?.click());
+    const leave = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Leave match'
+    );
+    await act(async () => leave?.click());
+    expect(cancelMatch).toHaveBeenCalledTimes(1);
   });
 
   it('offers a new search after an opponent leaves', async () => {

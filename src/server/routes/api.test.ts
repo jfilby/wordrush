@@ -9,6 +9,7 @@ import type {
 } from '../../shared/api';
 import {
   buildCrossword,
+  emptyGrid,
   type CellPos,
   type Crossword,
 } from '../../shared/crossword';
@@ -31,6 +32,7 @@ const mock = vi.hoisted(() => {
   const strings = new Map<string, string>();
   const hashes = new Map<string, Map<string, string>>();
   const zsets = new Map<string, Map<string, number>>();
+  const expires = new Map<string, number>();
   let execsUntilConflict = 0;
 
   const hashOf = (key: string): Map<string, string> => {
@@ -73,10 +75,13 @@ const mock = vi.hoisted(() => {
     set: async (
       key: string,
       value: string,
-      options?: { nx?: boolean }
+      options?: { nx?: boolean; expiration?: Date }
     ): Promise<'OK' | null> => {
       if (options?.nx && strings.has(key)) return null;
       strings.set(key, value);
+      if (options?.expiration !== undefined) {
+        expires.set(key, options.expiration.getTime());
+      }
       return 'OK';
     },
     watch: async (...keys: string[]) => {
@@ -158,14 +163,21 @@ const mock = vi.hoisted(() => {
             }
             return members.length;
           }, 0),
-        expire: (key: string): Promise<number> =>
+        expire: (key: string, seconds: number): Promise<number> =>
           queue(() => {
-            strings.set(key, strings.get(key) ?? '');
+            expires.set(key, Date.now() + seconds * 1000);
             return 1;
           }, 0),
-        set: (key: string, value: string): Promise<string> =>
+        set: (
+          key: string,
+          value: string,
+          options?: { expiration?: Date }
+        ): Promise<string> =>
           queue(() => {
             strings.set(key, value);
+            if (options?.expiration !== undefined) {
+              expires.set(key, options.expiration.getTime());
+            }
             return 'OK';
           }, 'OK'),
       };
@@ -184,7 +196,9 @@ const mock = vi.hoisted(() => {
       hash.set(field, value);
       return 1;
     },
-    expire: async (): Promise<void> => undefined,
+    expire: async (key: string, seconds: number): Promise<void> => {
+      expires.set(key, Date.now() + seconds * 1000);
+    },
     hKeys: async (key: string): Promise<string[]> => [...hashOf(key).keys()],
     hSet: async (
       key: string,
@@ -304,6 +318,7 @@ const mock = vi.hoisted(() => {
     strings,
     hashes,
     zsets,
+    expires,
     conflictNextExec: (count = 1) => {
       execsUntilConflict = count;
     },
@@ -478,6 +493,14 @@ const issueRack = (userId: string, rack: RackTile[]): RackTile[] => {
   return rack;
 };
 
+/** Marks a player's committed board solved without another turn. */
+const completeBoard = (userId: string): void => {
+  const key = easyUserKey(userId, 'board');
+  const hash = mock.hashes.get(key) ?? new Map<string, string>();
+  hash.set('letters', JSON.stringify(puzzle.solution));
+  mock.hashes.set(key, hash);
+};
+
 /** Overwrites the rack of the AI that belongs to one player. */
 const issueAiRack = (rack: RackTile[], userId = 'u1'): RackTile[] => {
   const key = easyUserKey(userId, 'attempt:wordrush-ai');
@@ -528,6 +551,7 @@ beforeEach(async () => {
   mock.strings.clear();
   mock.hashes.clear();
   mock.zsets.clear();
+  mock.expires.clear();
   mock.resetTransactions();
   mock.context.postId = 't3_test';
   mock.context.postData = { difficulty: 'easy' };
@@ -928,6 +952,48 @@ describe('game API', () => {
     expect(judged).toMatchObject({ score: 1, returned: 0 });
   });
 
+  it('requires the committed board before scoring pending letters', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.filter((cell) => !cell.block);
+    const last = white[white.length - 1];
+    if (!last) throw new Error('puzzle too small');
+    const almost = [...game.letters];
+    for (const cell of white.slice(0, -1)) {
+      almost[cell.row] =
+        setChar(almost, cell, answerAt(cell))[cell.row] ?? '';
+    }
+    const board = mock.hashes.get(BOARD_KEY);
+    if (!board) throw new Error('board missing');
+    board.set('letters', JSON.stringify(almost));
+    const [tile] = makeTiles([answerAt(last)], 'pending');
+    if (!tile) throw new Error('tile missing');
+    issueRack('u1', [tile]);
+    const placed = setChar(almost, last, answerAt(last));
+    await postJson<SaveLettersResponse>('/game/letters', {
+      letters: placed,
+      rack: [],
+    });
+
+    const reloaded = await getGame();
+    const key = `${last.row}:${last.col}`;
+    expect(reloaded.pending).toEqual({ [key]: tile.id });
+    const rejected = await postJson<SubmitResponse>('/game/submit', {
+      letters: reloaded.letters,
+    });
+    expect(rejected).toMatchObject({ type: 'incorrect' });
+    expect((await getGame()).completion).toBeNull();
+
+    const judged = await postJson<EndTurnResponse>('/game/turn', {
+      letters: reloaded.letters,
+      rack: reloaded.rack,
+    });
+    expect(judged.letters).toEqual(puzzle.solution);
+    const solved = await postJson<SubmitResponse>('/game/submit', {
+      letters: judged.letters,
+    });
+    expect(solved).toMatchObject({ type: 'solved' });
+  });
+
   it('rejects concurrent turns on the player board', async () => {
     const game = await getGame();
     const lockKey = LOCK_KEY;
@@ -947,6 +1013,20 @@ describe('game API', () => {
     );
     expect(turn.type).toBe('turn');
     expect(mock.strings.has(lockKey)).toBe(false);
+  });
+
+  it('serializes concurrent initial loads onto one rack', async () => {
+    const pending = Promise.all([getGame(), getGame()]);
+    await vi.advanceTimersByTimeAsync(100);
+    const [first, second] = await pending;
+    const stored = JSON.parse(
+      mock.hashes.get(easyUserKey('u1', 'attempt'))?.get('rack') ?? '[]'
+    ) as RackTile[];
+    const ids = (rack: RackTile[]): string[] =>
+      rack.map((tile) => tile.id).sort();
+
+    expect(ids(first.rack)).toEqual(ids(stored));
+    expect(ids(second.rack)).toEqual(ids(stored));
   });
 
   it('starts an attempt without leaking answers', async () => {
@@ -1636,6 +1716,7 @@ describe('game API', () => {
 
     const started = await getGame();
     vi.advanceTimersByTime(5000);
+    completeBoard('u1');
     await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
     });
@@ -1650,6 +1731,54 @@ describe('game API', () => {
     expect(restarted.completion).toBeNull();
     expect(restarted.startedAt).toBe(started.startedAt);
     expect(restarted.leaderboard.map((row) => row.username)).toContain('alice');
+  });
+
+  it('keeps the official time after a restart and re-solve', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+    const game = await getGame();
+    vi.advanceTimersByTime(5000);
+    const cell = puzzle.cells.find((item) => !item.block);
+    if (!cell) throw new Error('puzzle too small');
+    const [tile] = makeTiles([answerAt(cell)], 'official');
+    if (!tile) throw new Error('tile missing');
+    issueRack('u1', [tile]);
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(game.letters, cell, tile.letter),
+      rack: [],
+    });
+    completeBoard('u1');
+    const first = await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+    expect(first).toMatchObject({
+      type: 'solved',
+      elapsedMs: 5000,
+      score: 1,
+      outcome: 'win',
+    });
+
+    const restarted = await postJson<GameResponse>('/game/restart', {});
+    vi.advanceTimersByTime(2000);
+    const [secondTile] = makeTiles([answerAt(cell)], 'official-two');
+    if (!secondTile) throw new Error('tile missing');
+    issueRack('u1', [secondTile]);
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(restarted.letters, cell, secondTile.letter),
+      rack: [],
+    });
+    completeBoard('u1');
+    const second = await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+
+    expect(second).toMatchObject({
+      type: 'solved',
+      elapsedMs: 5000,
+      score: 1,
+      outcome: 'win',
+    });
+    expect((await getGame()).completion).toMatchObject({ elapsedMs: 5000 });
   });
 
   it('checks answers on the server', async () => {
@@ -1725,6 +1854,7 @@ describe('game API', () => {
 
     signIn('u2', 'bob');
     await getGame();
+    completeBoard('u2');
     await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
     });
@@ -1748,11 +1878,11 @@ describe('game API', () => {
       letters: setChar(aliceGame.letters, aliceCell, aliceTile.letter),
       rack: [],
     });
+    completeBoard('u1');
 
     const alice = await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
-    });
-    expect(alice).toMatchObject({
+    });    expect(alice).toMatchObject({
       type: 'solved',
       elapsedMs: 5000,
       rank: 1,
@@ -1775,6 +1905,7 @@ describe('game API', () => {
       letters: setChar(bobGame.letters, bobCell, bobTile.letter),
       rack: [],
     });
+    completeBoard('u2');
 
     const bob = await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
@@ -1804,6 +1935,7 @@ describe('game API', () => {
     vi.advanceTimersByTime(4000);
     const moved = moveWith(game.letters);
     await postJson<EndTurnResponse>('/game/turn', moved);
+    completeBoard('u1');
     await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
     });
@@ -1838,6 +1970,87 @@ describe('game API', () => {
 
     expect((await api.request('/leaderboard?category=human')).status).toBe(400);
     expect((await api.request('/leaderboard?period=weekly')).status).toBe(400);
+  });
+
+  it('carries a solo turn across UTC midnight', async () => {
+    const game = await getGame();
+    const white = puzzle.cells.find((cell) => !cell.block);
+    if (!white) throw new Error('puzzle too small');
+    const [tile] = makeTiles([answerAt(white)], 'carry');
+    if (!tile) throw new Error('tile missing');
+    issueRack('u1', [tile]);
+    const tomorrow = addUtcDate(TEST_DATE, 1);
+    await seedDailyGame(tomorrow, 'easy', datedPuzzle(tomorrow, 'easy'));
+    vi.setSystemTime(new Date(`${tomorrow}T00:01:00Z`));
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(game.letters, white, tile.letter),
+      rack: [],
+      date: TEST_DATE,
+    });
+
+    expect(ended.type).toBe('turn');
+    expect(ended.score).toBe(1);
+  });
+
+  it('records a solve on its puzzle date after midnight', async () => {
+    vi.setSystemTime(new Date('2026-11-14T23:59:00Z'));
+    await getGame();
+    completeBoard('u1');
+    vi.advanceTimersByTime(5000);
+    const tomorrow = addUtcDate(TEST_DATE, 1);
+    await seedDailyGame(tomorrow, 'easy', datedPuzzle(tomorrow, 'easy'));
+    vi.setSystemTime(new Date(`${tomorrow}T00:01:00Z`));
+
+    const solved = await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+      date: TEST_DATE,
+    });
+
+    expect(solved).toMatchObject({ type: 'solved' });
+    expect(
+      mock.hashes.get(easyUserKey('u1', 'attempt'))?.get('elapsedMs')
+    ).toBeDefined();
+    expect(
+      mock.hashes.has(userStateKey(tomorrow, 'easy', 'u1', 'attempt'))
+    ).toBe(false);
+  });
+
+  it('ignores a solo date without an attempt', async () => {
+    const game = await getGame();
+    const old = addUtcDate(TEST_DATE, -3);
+    await seedDailyGame(old, 'easy', datedPuzzle(old, 'easy'));
+
+    const ended = await postJson<EndTurnResponse>('/game/turn', {
+      ...moveWith(game.letters),
+      date: old,
+    });
+
+    expect(ended.type).toBe('turn');
+    expect(ended.score).toBe(1);
+  });
+
+  it('resets a stale solo attempt after a puzzle replacement', async () => {
+    await getGame();
+    const replaced = buildCrossword({
+      id: dailyGameId(TEST_DATE, 'easy'),
+      title: 'Replaced puzzle',
+      author: 'Tests',
+      difficulty: 'easy',
+      rows: ['DOG###', 'BEEF##', 'PIE###', '##GOLD', '##IRIS', '##OPEN'],
+      clues: {
+        across: { 1: 'A', 4: 'B', 5: 'C', 6: 'D', 10: 'E', 11: 'F' },
+        down: { 1: 'G', 2: 'H', 3: 'I', 7: 'J', 8: 'K', 9: 'L' },
+      },
+    });
+    await seedDailyGame(TEST_DATE, 'easy', replaced);
+
+    const reloaded = await getGame();
+
+    expect(reloaded.letters).toEqual(emptyGrid(replaced));
+    expect(reloaded.rack).toHaveLength(5);
+    expect(reloaded.score).toBe(0);
+    expect(reloaded.turn).toBe(1);
   });
 });
 
@@ -1909,6 +2122,28 @@ describe('human matchmaking', () => {
 
     expect(first.type).toBe('waiting');
     expect(second).toEqual(first);
+  });
+
+  it('reads match status without taking the pairing lock', async () => {
+    await mock.redis.set('matches:lock:t3_test', 'other-worker');
+
+    expect(await matchStatus()).toEqual({ type: 'idle' });
+
+    await mock.redis.del('matches:lock:t3_test');
+  });
+
+  it('keeps guests out of human matches', async () => {
+    mock.context.userId = undefined;
+    mock.context.username = undefined;
+    mock.context.loid = 'guest-loid';
+
+    expect(await matchStatus()).toEqual({ type: 'idle' });
+    const joined = await api.request('/match/join', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ difficulty: 'easy' }),
+    });
+    expect(joined.status).toBe(401);
   });
 
   it('pairs users once and alternates turns without an AI', async () => {
@@ -1994,6 +2229,66 @@ describe('human matchmaking', () => {
     expect(first.type).toBe('game');
     if (first.type !== 'game') return;
     expect(first.game.match?.id).toBe(retried.game.match?.id);
+  });
+
+  it('expires waiting queue pointers', async () => {
+    const waiting = await joinMatch();
+    expect(waiting.type).toBe('waiting');
+    const keys = [
+      'matches:active:t3_test:u1',
+      `matches:queue:t3_test:${TEST_DATE}:easy`,
+      `matches:queue-order:t3_test:${TEST_DATE}:easy`,
+    ];
+    for (const key of keys) {
+      expect(mock.expires.get(key), key).toBeGreaterThan(Date.now());
+    }
+  });
+
+  it('expires match data and both player pointers', async () => {
+    const { matchId } = await pairedGames();
+    const keys = [
+      `matches:game:${matchId}`,
+      `games:match:${matchId}:board`,
+      `games:match:${matchId}:attempt:u1`,
+      `games:match:${matchId}:attempt:u2`,
+      'matches:active:t3_test:u1',
+      'matches:active:t3_test:u2',
+    ];
+    for (const key of keys) {
+      expect(mock.expires.get(key), key).toBeGreaterThan(Date.now());
+    }
+  });
+
+  it('clears a match pointer once its date leaves retention', async () => {
+    const { matchId } = await pairedGames();
+    const key = `matches:game:${matchId}`;
+    const raw = mock.strings.get(key);
+    if (!raw) throw new Error('match missing');
+    const match = JSON.parse(raw) as { date: string };
+    match.date = addUtcDate(TEST_DATE, -20);
+    mock.strings.set(key, JSON.stringify(match));
+
+    signIn('u1', 'alice');
+    expect(await matchStatus()).toEqual({ type: 'idle' });
+    expect(mock.strings.has('matches:active:t3_test:u1')).toBe(false);
+
+    signIn('u2', 'bob');
+    expect(await matchStatus()).toEqual({ type: 'idle' });
+    expect(mock.strings.has('matches:active:t3_test:u2')).toBe(false);
+  });
+
+  it('voids a match when its puzzle is replaced', async () => {
+    await pairedGames();
+    const key = dailyGameKey(TEST_DATE, 'easy');
+    const raw = mock.strings.get(key);
+    if (!raw) throw new Error('game missing');
+    const game = JSON.parse(raw) as { seed: string };
+    game.seed = 'replacement-seed';
+    mock.strings.set(key, JSON.stringify(game));
+
+    signIn('u1', 'alice');
+    expect(await matchStatus()).toEqual({ type: 'idle' });
+    expect(mock.strings.has('matches:active:t3_test:u1')).toBe(false);
   });
 
   it('keeps waiting queues separate by post and difficulty', async () => {

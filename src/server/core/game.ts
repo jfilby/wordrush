@@ -48,6 +48,7 @@ import {
   isMatchMember,
   matchKey,
   matchOpponent,
+  MATCH_DATA_TTL_SECONDS,
   readMatch,
   toMatchView,
   writeMatch,
@@ -63,6 +64,8 @@ const AI_NAME = 'WordRush AI';
 export type Attempt = {
   letters: string[];
   rack: RackTile[];
+  /** Cell key to the rack tile placed there but not yet judged. */
+  pending: Record<string, string>;
   pileCount: number;
   turn: number;
   score: number;
@@ -167,6 +170,12 @@ const lockKey = (
 
 /** Turns mutate a board, so they must be serialized. */
 const LOCK_TTL_SECONDS = 10;
+/** Reads may briefly wait for a turn or save to finish. */
+const LOAD_LOCK_ATTEMPTS = 20;
+const LOAD_LOCK_RETRY_MS = 25;
+
+const pause = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 const acquireLock = (
   date: string,
@@ -199,9 +208,15 @@ const withLock = async <T>(
   difficulty: Difficulty,
   userId: string,
   run: (token: string) => Promise<T>,
-  matchId?: string
+  matchId?: string,
+  waitAttempts = 1
 ): Promise<T> => {
-  const token = await acquireLock(date, difficulty, userId, matchId);
+  let token: string | null = null;
+  for (let attempt = 0; attempt < waitAttempts; attempt += 1) {
+    token = await acquireLock(date, difficulty, userId, matchId);
+    if (token !== null) break;
+    if (attempt + 1 < waitAttempts) await pause(LOAD_LOCK_RETRY_MS);
+  }
   if (token === null) throw new Error('A turn is already in progress');
   const key = lockKey(date, difficulty, userId, matchId);
   try {
@@ -445,6 +460,9 @@ const boardValues = (board: Board): Record<string, string> => ({
   inventory: JSON.stringify(board.inventory),
 });
 
+/** Identifies the exact puzzle an attempt or board belongs to. */
+const puzzleKey = (puzzle: Crossword): string => puzzle.solution.join('/');
+
 const saveBoard = async (
   date: string,
   difficulty: Difficulty,
@@ -552,7 +570,22 @@ export const loadAttempt = async (
   matchId?: string
 ): Promise<Attempt> => {
   const key = attemptKey(date, difficulty, userId, matchId);
-  const stored = await redis.hGetAll(key);
+  let stored = await redis.hGetAll(key);
+  const expectedPuzzle = puzzleKey(puzzle);
+  // A forced replacement can race a load. Reset solo state that belongs to
+  // the old puzzle instead of carrying its rack and score onto a new one.
+  if (
+    matchId === undefined &&
+    stored.puzzle !== undefined &&
+    stored.puzzle !== expectedPuzzle
+  ) {
+    await redis.del(
+      key,
+      aiAttemptKey(date, difficulty, userId),
+      boardKey(date, difficulty, userId)
+    );
+    stored = {};
+  }
   const startedAt = positiveNumber(stored.startedAt);
   const createdAt = startedAt ?? Date.now();
   const turn = positiveNumber(stored.turn) ?? 1;
@@ -565,7 +598,12 @@ export const loadAttempt = async (
     parseLetters(stored.letters, puzzle),
     matchId
   );
-  const letters = overlayPending(board.letters, parsePending(stored.pending));
+  const storedPendings = parsePending(stored.pending);
+  const pending: Record<string, string> = {};
+  for (const [cell, tile] of Object.entries(storedPendings)) {
+    pending[cell] = tile.id;
+  }
+  const letters = overlayPending(board.letters, storedPendings);
   const misses = missesNumber(stored.misses);
   const score = scoreFor(puzzle, board, misses, userId);
   const storedRack = parseRack(stored.rack);
@@ -580,6 +618,7 @@ export const loadAttempt = async (
   const result = {
     letters,
     rack,
+    pending,
     pileCount: board.inventory.length,
     turn,
     score,
@@ -600,6 +639,7 @@ export const loadAttempt = async (
       misses: String(misses),
       score: String(score),
       pending: '{}',
+      puzzle: expectedPuzzle,
     });
     const firstOpenAt =
       matchId === undefined
@@ -617,6 +657,9 @@ export const loadAttempt = async (
   if (storedRack === null) {
     await redis.hSet(key, { rack: JSON.stringify(rack) });
   }
+  if (stored.puzzle === undefined) {
+    await redis.hSet(key, { puzzle: expectedPuzzle });
+  }
   // Keep the stored total aligned with the board so turn deltas stay honest.
   if (scoreNumber(stored.score) !== score) {
     await redis.hSet(key, { score: String(score) });
@@ -626,6 +669,35 @@ export const loadAttempt = async (
       ? await ensureAiFirstOpen(redis, date, difficulty, userId, createdAt)
       : createdAt;
   return { ...result, startedAt: firstOpenAt };
+};
+
+/**
+ * Loads and initializes a solo attempt under the player lock. Two concurrent
+ * requests would otherwise deal different racks for the same attempt.
+ */
+export const loadSoloAttempt = async (
+  date: string,
+  difficulty: Difficulty,
+  userId: string,
+  puzzle: Crossword
+): Promise<Attempt> =>
+  await withLock(
+    date,
+    difficulty,
+    userId,
+    () => loadAttempt(date, difficulty, userId, puzzle),
+    undefined,
+    LOAD_LOCK_ATTEMPTS
+  );
+
+/** True when this player already opened the given solo game. */
+export const soloAttemptExists = async (
+  date: string,
+  difficulty: Difficulty,
+  userId: string
+): Promise<boolean> => {
+  const stored = await redis.hGetAll(attemptKey(date, difficulty, userId));
+  return positiveNumber(stored.startedAt) !== null;
 };
 
 const requireMatchMember = (
@@ -706,6 +778,7 @@ export const createMatchGame = async (params: {
   difficulty: Difficulty;
   matchId: string;
   postId: string;
+  gameSeed: string;
   players: readonly [MatchPlayer, MatchPlayer];
   puzzle: Crossword;
   now: number;
@@ -741,6 +814,7 @@ export const createMatchGame = async (params: {
       score: '0',
       startedAt: String(now),
       pending: '{}',
+      puzzle: puzzleKey(puzzle),
     });
   }
   const match: StoredMatch = {
@@ -748,6 +822,7 @@ export const createMatchGame = async (params: {
     postId: params.postId,
     date,
     difficulty,
+    gameSeed: params.gameSeed,
     players,
     turnUserId: players[0].userId,
     status: 'active',
@@ -755,6 +830,18 @@ export const createMatchGame = async (params: {
     createdAt: now,
   };
   await writeMatch(redis, match);
+  await Promise.all([
+    redis.expire(
+      boardKey(date, difficulty, players[0].userId, matchId),
+      MATCH_DATA_TTL_SECONDS
+    ),
+    ...players.map((player) =>
+      redis.expire(
+        attemptKey(date, difficulty, player.userId, matchId),
+        MATCH_DATA_TTL_SECONDS
+      )
+    ),
+  ]);
   return match;
 };
 
@@ -1560,6 +1647,21 @@ const recordSolve = async (params: {
       leaderboardResult: null,
     };
   }
+  // The client's grid is only a claim. The committed board must be solved
+  // too, so a submit cannot score letters that were never judged.
+  const board = await loadBoard(
+    date,
+    difficulty,
+    userId,
+    puzzle,
+    emptyGrid(puzzle)
+  );
+  if (!isSolved(puzzle, board.letters)) {
+    return {
+      correct: false,
+      wrongCount: wrongCells(puzzle, board.letters).length,
+    };
+  }
   const recorded = positiveNumber(stored.elapsedMs);
   let elapsedMs = recorded;
   let completedAt = positiveNumber(stored.completedAt);
@@ -1581,13 +1683,6 @@ const recordSolve = async (params: {
     const previous = await redis.zScore(scores, userId);
     // Never publish the client's grid to the player's board: turns are the
     // only way letters reach it, so a submit cannot skip the race.
-    const board = await loadBoard(
-      date,
-      difficulty,
-      userId,
-      puzzle,
-      emptyGrid(puzzle)
-    );
     score = scoreFor(puzzle, board, missesNumber(stored.misses), userId);
     await redis.hSet(key, {
       letters: JSON.stringify(letters),
@@ -1622,9 +1717,17 @@ const recordSolve = async (params: {
       ? null
       : await aiDailyRank(redis, date, difficulty, leaderboardResult);
 
+  // A restart can re-solve a game whose result is already immutable. Report
+  // the official time, not the practice attempt's clock.
+  const officialElapsedMs =
+    leaderboardResult === null ? elapsedMs : leaderboardResult.elapsedMs;
+  if (officialElapsedMs !== elapsedMs) {
+    await redis.hSet(key, { elapsedMs: String(officialElapsedMs) });
+  }
+
   return {
     correct: true,
-    elapsedMs,
+    elapsedMs: officialElapsedMs,
     rank,
     leaderboard: await getLeaderboard(date, difficulty, userId),
     leaderboardResult,

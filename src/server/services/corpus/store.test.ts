@@ -246,8 +246,39 @@ describe('corpus seeding', () => {
     expect(await members(store, CORPUS_ANSWERS_KEY)).toEqual(['CAT']);
   });
 
-  it('allows a newer seed to supersede an interrupted old seed', async () => {
+  it('allows a rolled-back seed to supersede a stuck newer seed', async () => {
     const store = createMemoryRedis(NOW);
+    const entries = prepareCorpusEntries([entry('CAT'), entry('DOG')]);
+    const stuck = (nextVersion += 2);
+    await store.set(
+      CORPUS_VERSION_KEY,
+      JSON.stringify({
+        status: 'seeding',
+        version: stuck,
+        count: 501,
+        checksum: 'f'.repeat(64),
+        seededAt: null,
+      })
+    );
+    const version = stuck - 1;
+
+    const result = await seedCorpusBatch({
+      store,
+      entries,
+      cursor: 0,
+      version,
+      checksum: corpusChecksum(entries),
+      now: NOW,
+    });
+
+    expect(result.done).toBe(true);
+    expect(await loadCorpusManifest(store)).toMatchObject({
+      status: 'ready',
+      version,
+    });
+  });
+
+  it('allows a newer seed to supersede an interrupted old seed', async () => {    const store = createMemoryRedis(NOW);
     const entries = Array.from({ length: 501 }, (_, index) =>
       entry(testAnswer(index))
     );

@@ -14,9 +14,29 @@ type ReleaseSample = {
 
 let soundsEnabled = true;
 
+/**
+ * Every sprite shares one hardware context: browsers cap concurrent contexts
+ * and silently refuse the extras.
+ */
+let sharedContext: AudioContext | undefined;
+let sharedConstructor: typeof AudioContext | undefined;
+
+const audioContext = (): AudioContext | undefined => {
+  const Constructor = globalThis.AudioContext;
+  if (Constructor === undefined) return undefined;
+  if (sharedContext === undefined || sharedConstructor !== Constructor) {
+    try {
+      sharedContext = new Constructor();
+      sharedConstructor = Constructor;
+    } catch {
+      return undefined;
+    }
+  }
+  return sharedContext;
+};
+
 /** Plays only the release half of a button-sounds sprite file. */
 export class ButtonSounds {
-  private context: AudioContext | undefined;
   private buffer: AudioBuffer | undefined;
   private samples: ReleaseSample[] = [];
   private nextSample = 0;
@@ -31,14 +51,14 @@ export class ButtonSounds {
 
   private async loadBuffer(url: string, sampleCount: number): Promise<void> {
     // Tests and non-browser runtimes have no Web Audio to decode with.
-    if (typeof AudioContext === 'undefined') return;
+    const context = audioContext();
+    if (context === undefined) return;
     const response = await fetch(url);
     if (!response.ok) {
       throw new Error(`Failed to load sound: ${response.status}`);
     }
     const data = await response.arrayBuffer();
-    this.context = new AudioContext();
-    this.buffer = await this.context.decodeAudioData(data);
+    this.buffer = await context.decodeAudioData(data);
     // Each pair starts at 1s, 2s, ...; release is 200ms after the press.
     this.samples = Array.from({ length: sampleCount }, (_, index) => ({
       start: index + 1.2,
@@ -47,28 +67,30 @@ export class ButtonSounds {
   }
 
   async playRelease(): Promise<void> {
-    if (!soundsEnabled || !this.context || !this.buffer) return;
+    if (!soundsEnabled || !this.buffer) return;
+    const context = audioContext();
+    if (context === undefined) return;
     const sample = this.samples[this.nextSample++ % this.samples.length];
     if (!sample) return;
     // Resume audio after browser autoplay restrictions.
-    if (this.context.state === 'suspended') {
-      await this.context.resume();
+    if (context.state === 'suspended') {
+      await context.resume();
     }
     if (!soundsEnabled) return;
-    const source = this.context.createBufferSource();
-    const gain = this.context.createGain();
+    const source = context.createBufferSource();
+    const gain = context.createGain();
     source.buffer = this.buffer;
     source.connect(gain);
-    gain.connect(this.context.destination);
+    gain.connect(context.destination);
     gain.gain.value = 0.7;
-    source.start(this.context.currentTime, sample.start, sample.duration);
+    source.start(context.currentTime, sample.start, sample.duration);
     this.activeGains.add(gain);
     source.onended = () => this.activeGains.delete(gain);
   }
 
   /** Fades any sprite still ringing when the player mutes. */
   silence(): void {
-    const now = this.context?.currentTime ?? 0;
+    const now = sharedContext?.currentTime ?? 0;
     for (const gain of this.activeGains) {
       gain.gain.cancelScheduledValues(now);
       gain.gain.setValueAtTime(gain.gain.value, now);
@@ -76,9 +98,8 @@ export class ButtonSounds {
     }
   }
 
+  /** Releases this sprite's buffer; the shared context stays alive. */
   async dispose(): Promise<void> {
-    await this.context?.close();
-    this.context = undefined;
     this.buffer = undefined;
     this.samples = [];
     this.nextSample = 0;

@@ -335,8 +335,7 @@ const makeGame = (
 const statePrefix = (target: DailyGameTarget): string =>
   `games:state:${target.date}:${target.difficulty}`;
 
-const prepareGenerating = async (
-  redis: ReturnType<typeof createMemoryRedis>,
+const prepareGenerating = async (  redis: ReturnType<typeof createMemoryRedis>,
   now: number
 ): Promise<string> => {
   const token = await acquireGenerationLock(redis.store, TARGET, now);
@@ -440,6 +439,26 @@ describe('generation locks', () => {
     redis.clearBeforeExec();
     await releaseGenerationLock(redis.store, TARGET, 'stale-owner');
     expect(redis.read(lockKey)).toBe('replacement-owner');
+  });
+
+  it('marks generating even when another target updates the registry', async () => {
+    const redis = createMemoryRedis(NOW);
+    const token = await acquireGenerationLock(redis.store, TARGET, NOW);
+    if (token === null) throw new Error('Expected to acquire generation lock');
+    redis.setBeforeExec(async () => {
+      redis.clearBeforeExec();
+      await redis.store.zAdd(REGISTRY_KEY, {
+        member: '2026-11-29:hard',
+        score: NOW,
+      });
+    });
+
+    const state = await markGenerating(redis.store, TARGET, token, NOW);
+
+    expect(state).not.toBeNull();
+    expect(
+      redis.read(generationKey(TARGET.date, TARGET.difficulty))
+    ).toContain('"status":"generating"');
   });
 });
 

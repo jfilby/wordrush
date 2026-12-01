@@ -173,7 +173,8 @@ board.
   midnight.
 - Restarting before completion clears progress but does not clear the stored
   first-open timestamp. Restarting after completion does not remove the
-  result and cannot replace its time or score.
+  result and cannot replace its time or score; a later practice solve reports
+  the stored time and score.
 - A forced replacement of a daily game voids that date and difficulty before
   the replacement publishes. It deletes the old AI result and first-open keys,
   removes their daily index members, and, from Phase 2, recomputes the

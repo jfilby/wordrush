@@ -159,14 +159,6 @@ const beginSeed = async (
   if (current?.status === 'ready' && current.version >= manifest.version) {
     throw new Error('A new corpus seed must advance the version');
   }
-  if (
-    current?.status === 'seeding' &&
-    current.version >= manifest.version &&
-    (current.version !== manifest.version ||
-      current.checksum !== manifest.checksum)
-  ) {
-    throw new Error('A different corpus seed is already in progress');
-  }
   const seeding: CorpusManifest = {
     ...manifest,
     status: 'seeding',
@@ -396,15 +388,6 @@ export const seedCorpusBatch = async (options: {
         manifest.checksum !== options.checksum)
     ) {
       throw new Error('Corpus seed does not match the active version');
-    }
-    if (
-      options.cursor === 0 &&
-      manifest?.status === 'seeding' &&
-      manifest.version >= options.version &&
-      (manifest.version !== options.version ||
-        manifest.checksum !== options.checksum)
-    ) {
-      throw new Error('A different corpus seed is already in progress');
     }
     if (options.cursor === 0) {
       await beginSeed(options.store, {

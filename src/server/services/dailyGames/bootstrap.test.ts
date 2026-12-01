@@ -44,11 +44,19 @@ beforeEach(() => {
 });
 
 describe('daily maintenance bootstrap', () => {
-  it('defers generation when a corpus seed is queued', async () => {
+  it('runs generation when a seed is queued but the corpus is ready', async () => {
     const result = await runDailyMaintenanceWhenReady(options());
-    expect(result).toEqual({ scheduled: 0, failed: 0, removed: 2 });
-    expect(mock.cleanup).toHaveBeenCalledOnce();
-    expect(mock.maintenance).not.toHaveBeenCalled();
+    expect(result).toEqual({ scheduled: 12, failed: 0, removed: 0 });
+    expect(mock.maintenance).toHaveBeenCalledOnce();
+    expect(mock.cleanup).not.toHaveBeenCalled();
+  });
+
+  it('runs generation when queueing the seed fails', async () => {
+    mock.queueSeed.mockRejectedValue(new Error('scheduler offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const result = await runDailyMaintenanceWhenReady(options());
+    expect(result).toEqual({ scheduled: 12, failed: 0, removed: 0 });
+    expect(mock.maintenance).toHaveBeenCalledOnce();
   });
 
   it('defers generation while an existing corpus seed is in progress', async () => {
@@ -68,7 +76,10 @@ describe('daily maintenance bootstrap', () => {
   });
 
   it('keeps a cleanup failure from blocking the scheduler response', async () => {
+    mock.queueSeed.mockResolvedValue(false);
+    mock.loadManifest.mockResolvedValue({ status: 'seeding', version: 2 });
     mock.cleanup.mockRejectedValue(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await expect(runDailyMaintenanceWhenReady(options())).resolves.toEqual({
       scheduled: 0,
       failed: 0,

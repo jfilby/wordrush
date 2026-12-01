@@ -224,8 +224,17 @@ describe('leaderboard store', () => {
     expect(strings.get(aiFirstOpenKey(DATE, DIFFICULTY, 'u1'))).toBe('1000');
   });
 
-  it('stores one immutable result and only ranks wins', async () => {
-    const { store } = createStore();
+  it('writes no result for a zero score', async () => {
+    const { store, strings, zsets } = createStore();
+
+    const result = await win(store, 'u0', 'zero', 2_000, 0);
+
+    expect(result).toBeNull();
+    expect(strings.has(aiResultKey(DATE, DIFFICULTY, 'u0'))).toBe(false);
+    expect(zsets.has(aiDayKey(DATE, DIFFICULTY))).toBe(false);
+  });
+
+  it('stores one immutable result and only ranks wins', async () => {    const { store } = createStore();
     const first = await win(store, 'u1', 'alice', 5_000, 20);
     const duplicate = await win(store, 'u1', 'alice', 1_000, 30);
     const draw = await recordAiResult({

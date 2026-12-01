@@ -47,8 +47,11 @@ wrong letter returns with the same tile that placed it.
 
 Unjudged drag placements are saved as a separate `pending` map in the attempt.
 Each entry records the cell key and the tile placed there, so tile identity
-survives a save. The map is overlaid on the player's board when the game loads,
-and cleared when a turn is judged.
+survives a save. The map is overlaid on the player's board when the game loads
+and returned to the client, which keeps those tiles movable and never
+auto-submits while any are present. The map is cleared when a turn is judged.
+A submit is rejected unless the committed board is solved, so a client cannot
+score letters that were never judged.
 
 ## Turn flow
 
@@ -70,6 +73,11 @@ difficulty, so two requests cannot read and rewrite the same board or attempt.
 A contested request is answered with 409. Every turn must place at least one
 letter or swap at least one tile. A turn may place at most `RACK_SIZE` letters
 as well.
+
+Solo mutations carry the loaded puzzle date. The server honours it only while
+that player already has an attempt for the date, so a turn or solve that
+starts before UTC midnight is judged against its own puzzle. Any other
+requested date falls back to today.
 
 Restart clears only the calling player's board, attempt, and AI attempt so no
 stale rack or score survives against the fresh board. Other players and

@@ -499,6 +499,7 @@ describe('runDailyMaintenance', () => {
       difficulty: 'medium',
     };
     await redis.store.del(dailyGameKey(missing.date, missing.difficulty));
+    await redis.store.del(dailyGameKey(recovery.date, recovery.difficulty));
     await flagRecovery(redis.store, missing, NOW);
     await flagRecovery(redis.store, recovery, NOW + 1);
     await flagRecovery(
@@ -506,7 +507,12 @@ describe('runDailyMaintenance', () => {
       { date: '2026-11-27', difficulty: 'easy' },
       NOW + 2
     );
-    redis.zAdd(RECOVERY_KEY, { member: 'malformed', score: NOW + 3 });
+    await flagRecovery(
+      redis.store,
+      { date: TARGET.date, difficulty: 'easy' },
+      NOW + 3
+    );
+    redis.zAdd(RECOVERY_KEY, { member: 'malformed', score: NOW + 4 });
     const jobs: Parameters<ScheduleDailyJob>[0][] = [];
 
     const result = await runDailyMaintenance({
@@ -520,11 +526,17 @@ describe('runDailyMaintenance', () => {
 
     expect(result).toEqual({ scheduled: 2, failed: 0, removed: 0 });
     expect(jobs.map((job) => job.data)).toEqual(
-      [missing, recovery].map((target) => ({
+      [recovery, missing].map((target) => ({
         ...target,
         seed: gameSeed(target),
         force: false,
       }))
+    );
+    const recoveryMembers = redis
+      .zRange(RECOVERY_KEY, 0, -1, { by: 'rank' })
+      .map((row) => row.member);
+    expect(recoveryMembers).not.toContain(
+      dailyGameMember(TARGET.date, 'easy')
     );
   });
 
@@ -611,6 +623,45 @@ describe('runDailyMaintenance', () => {
     expect(attempts).toBe(12);
     expect(result).toEqual({ scheduled: 11, failed: 1, removed: 0 });
     expect(redis.zRange(RECOVERY_KEY, 0, -1, { by: 'rank' })).toHaveLength(12);
+  });
+  it('repairs the ready and recovery indexes', async () => {
+    const redis = createMemoryRedis(NOW);
+    const ready: DailyGameTarget = { date: '2026-11-27', difficulty: 'easy' };
+    const absent: DailyGameTarget = { date: '2026-11-26', difficulty: 'hard' };
+    redis.write(
+      dailyGameKey(ready.date, ready.difficulty),
+      JSON.stringify(makeGame(ready))
+    );
+    redis.zAdd(RECOVERY_KEY, {
+      member: dailyGameMember(ready.date, ready.difficulty),
+      score: NOW,
+    });
+    redis.zAdd(UPCOMING_KEY, {
+      member: dailyGameMember(absent.date, absent.difficulty),
+      score: NOW,
+    });
+
+    await runDailyMaintenance({
+      store: redis.store,
+      schedule: async () => 'job',
+      now: NOW_DATE,
+    });
+
+    const upcoming = redis
+      .zRange(UPCOMING_KEY, 0, -1, { by: 'rank' })
+      .map((row) => row.member);
+    expect(upcoming).toContain(
+      dailyGameMember(ready.date, ready.difficulty)
+    );
+    expect(upcoming).not.toContain(
+      dailyGameMember(absent.date, absent.difficulty)
+    );
+    const recovery = redis
+      .zRange(RECOVERY_KEY, 0, -1, { by: 'rank' })
+      .map((row) => row.member);
+    expect(recovery).not.toContain(
+      dailyGameMember(ready.date, ready.difficulty)
+    );
   });
 });
 
@@ -758,15 +809,59 @@ describe('scheduleDailyGamesRebuild', () => {
       ...dates.filter((date) => date < '2026-11-28').reverse(),
     ];
     expect(result).toEqual({ dates: 17, cleared: 51 });
-    expect(jobs).toEqual([
-      {
+    expect(jobs).toEqual(
+      ordered.map((date, index) => ({
         name: 'daily-games-rebuild',
-        data: { dates: ordered, index: 0, batch: `${NOW}` },
-        runAt: new Date(NOW + 1000),
-      },
-    ]);
+        data: { dates: [date], index: 0, batch: `${NOW}` },
+        runAt: new Date(NOW + 30_000 + index * 1000),
+      }))
+    );
     for (const target of seeded) expectTargetStored(redis, target, false);
     expect(await redis.store.get(BULK_REBUILD_LOCK_KEY)).toBe('active');
+  });
+
+  it('keeps every game when rebuild jobs cannot be queued', async () => {
+    const redis = createMemoryRedis(NOW);
+    const seeded: DailyGameTarget = { date: '2026-11-20', difficulty: 'easy' };
+    seedStoredTarget(redis, seeded);
+
+    await expect(
+      scheduleDailyGamesRebuild({
+        store: redis.store,
+        schedule: async () => {
+          throw new Error('scheduler offline');
+        },
+        now: NOW_DATE,
+      })
+    ).rejects.toThrow('scheduler offline');
+
+    expectTargetStored(redis, seeded, true);
+    expect(await redis.store.get(BULK_REBUILD_LOCK_KEY)).toBeUndefined();
+  });
+
+  it('still rebuilds when the wipe fails after queueing', async () => {
+    const redis = createMemoryRedis(NOW);
+    const seeded: DailyGameTarget = { date: '2026-11-20', difficulty: 'easy' };
+    seedStoredTarget(redis, seeded);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failing = vi
+      .spyOn(redis.store, 'hKeys')
+      .mockRejectedValueOnce(new Error('storage offline'));
+    const jobs: Parameters<ScheduleDailyJob>[0][] = [];
+
+    const result = await scheduleDailyGamesRebuild({
+      store: redis.store,
+      schedule: async (job) => {
+        jobs.push(job);
+        return 'job';
+      },
+      now: NOW_DATE,
+    });
+
+    expect(result).toEqual({ dates: 17, cleared: 0 });
+    expect(jobs).toHaveLength(17);
+    expectTargetStored(redis, seeded, true);
+    failing.mockRestore();
   });
 
   it('refuses a second rebuild while the lock is held', async () => {

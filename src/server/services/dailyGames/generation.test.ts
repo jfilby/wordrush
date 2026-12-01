@@ -582,6 +582,45 @@ describe('generateDailyGame', () => {
     ).toEqual(replacement);
   });
 
+  it('retries a forced replacement when the old game remains', async () => {
+    const redis = createMemoryRedis(NOW);
+    const oldGame = makeGame(TARGET, { seed: gameSeed(TARGET), letter: 'A' });
+    redis.write(
+      dailyGameKey(TARGET.date, TARGET.difficulty),
+      JSON.stringify(oldGame)
+    );
+    let attempts = 0;
+
+    const outcome = await generateDailyGame({
+      store: redis.store,
+      target: TARGET,
+      force: true,
+      now: () => NOW,
+      generate: async (_date, seed) => {
+        attempts += 1;
+        if (attempts === 1) {
+          redis.setBeforeExec(async () => {
+            redis.clearBeforeExec();
+            await redis.store.zAdd(UPCOMING_KEY, {
+              member: `concurrent:${seed}`,
+              score: NOW,
+            });
+          });
+        }
+        return makeGame(TARGET, { seed, letter: 'B' });
+      },
+    });
+
+    expect(attempts).toBe(2);
+    expect(outcome).toMatchObject({
+      status: 'generated',
+      game: { seed: `${gameSeed(TARGET)}:retry:1` },
+    });
+    expect(
+      await loadDailyGame(redis.store, TARGET.date, TARGET.difficulty)
+    ).toMatchObject({ seed: `${gameSeed(TARGET)}:retry:1` });
+  });
+
   it('keeps the old game when a forced candidate is invalid', async () => {
     const redis = createMemoryRedis(NOW);
     const oldGame = makeGame(TARGET, { seed: 'old-seed', letter: 'A' });

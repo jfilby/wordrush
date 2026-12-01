@@ -50,6 +50,7 @@ type State = {
   waitingSince: number;
   matching: boolean;
   puzzle: PuzzleView | null;
+  date: string | null;
   letters: string[];
   rack: RackTile[];
   pileCount: number;
@@ -67,6 +68,7 @@ type State = {
   opponent: OpponentView;
   notice: string | null;
   submitting: boolean;
+  submitFailed: boolean;
   endingTurn: boolean;
   restarting: boolean;
   switchingDifficulty: boolean;
@@ -80,6 +82,7 @@ const initialState: State = {
   waitingSince: 0,
   matching: false,
   puzzle: null,
+  date: null,
   letters: [],
   rack: [],
   pileCount: 0,
@@ -100,6 +103,7 @@ const initialState: State = {
   },
   notice: null,
   submitting: false,
+  submitFailed: false,
   endingTurn: false,
   restarting: false,
   switchingDifficulty: false,
@@ -173,10 +177,11 @@ const stateFromGame = (data: GameResponse): State => ({
   waitingSince: 0,
   matching: false,
   puzzle: data.puzzle,
+  date: data.date ?? null,
   letters: data.letters,
   rack: data.rack,
   pileCount: data.pileCount,
-  placements: {},
+  placements: data.pending ?? {},
   turn: data.turn,
   score: data.score,
   lastTurn: null,
@@ -188,6 +193,7 @@ const stateFromGame = (data: GameResponse): State => ({
   opponent: data.opponent,
   notice: null,
   submitting: false,
+  submitFailed: false,
   endingTurn: false,
   restarting: false,
   switchingDifficulty: false,
@@ -195,6 +201,7 @@ const stateFromGame = (data: GameResponse): State => ({
 
 export const useGame = () => {
   const [state, setState] = useState<State>(initialState);
+  const [sessionId, setSessionId] = useState(0);
   const stateRef = useRef(state);
   const savedRef = useRef<string>('');
   const submittedRef = useRef<string>('');
@@ -206,6 +213,9 @@ export const useGame = () => {
   const turnInFlightRef = useRef(false);
   const saveRef = useRef<Promise<void> | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [saveRetry, setSaveRetry] = useState(0);
+  const saveAttempts = useRef(0);
+  const saveRetryTimer = useRef<number | null>(null);
   const [judgingInput, setJudgingInput] = useState<JudgingInput | null>(null);
   const judging = useJudging(judgingInput);
   const judgingRef = useRef(judging);
@@ -318,6 +328,10 @@ export const useGame = () => {
     ) {
       return;
     }
+    if (saveRetryTimer.current !== null) {
+      window.clearTimeout(saveRetryTimer.current);
+      saveRetryTimer.current = null;
+    }
     const snapshot = `${state.letters.join('/')}|${rackSnapshot(state.rack)}`;
     if (snapshot === savedRef.current) return;
     const timer = setTimeout(() => {
@@ -331,16 +345,27 @@ export const useGame = () => {
               letters: state.letters,
               rack: state.rack,
               difficulty: state.puzzle?.difficulty,
+              date: state.date ?? undefined,
               matchId: state.match?.id,
             }),
           })
         )
         .then((response) => {
           if (!response.ok) throw new Error('Could not save progress');
+          saveAttempts.current = 0;
           savedRef.current = snapshot;
         })
         .catch((error: unknown) => {
           console.error('Failed to save progress', error);
+          if (saveAttempts.current >= 3) return;
+          saveAttempts.current += 1;
+          saveRetryTimer.current = window.setTimeout(
+            () => {
+              saveRetryTimer.current = null;
+              setSaveRetry((value) => value + 1);
+            },
+            1500 * saveAttempts.current
+          );
         })
         .then(() => {
           if (saveRef.current === save) saveRef.current = null;
@@ -354,11 +379,22 @@ export const useGame = () => {
     state.status,
     state.mode,
     state.match,
+    state.date,
     state.completion,
     state.endingTurn,
     state.puzzle,
     state.switchingDifficulty,
+    saveRetry,
   ]);
+
+  useEffect(
+    () => () => {
+      if (saveRetryTimer.current !== null) {
+        window.clearTimeout(saveRetryTimer.current);
+      }
+    },
+    []
+  );
 
   const selectCell = useCallback(
     (pos: CellPos) => {
@@ -438,6 +474,7 @@ export const useGame = () => {
           placements: { ...prev.placements, [cellKey(pos)]: tileId },
           cursor: { row: pos.row, col: pos.col, direction },
           notice: null,
+          submitFailed: false,
         };
       });
     },
@@ -471,6 +508,7 @@ export const useGame = () => {
           letters: withLetter(cleared, pos, letter),
           placements,
           notice: null,
+          submitFailed: false,
         };
       });
     },
@@ -498,6 +536,7 @@ export const useGame = () => {
         rack: [...prev.rack, { id: tileId, letter }],
         placements,
         notice: null,
+        submitFailed: false,
       };
     });
   }, []);
@@ -546,6 +585,7 @@ export const useGame = () => {
         opponent: data.opponent,
         match: data.match ?? prev.match,
         completion: data.completion ?? null,
+        submitFailed: false,
         endingTurn: false,
       }));
     },
@@ -585,6 +625,7 @@ export const useGame = () => {
           letters,
           rack,
           difficulty: state.puzzle.difficulty,
+          date: state.date ?? undefined,
           matchId: state.match?.id,
         }),
       });
@@ -655,6 +696,7 @@ export const useGame = () => {
             rack,
             swapIds,
             difficulty: state.puzzle.difficulty,
+            date: state.date ?? undefined,
             matchId: state.match?.id,
           }),
         });
@@ -710,7 +752,10 @@ export const useGame = () => {
       const response = await fetch('/api/game/restart', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ difficulty: state.puzzle?.difficulty }),
+        body: JSON.stringify({
+          difficulty: state.puzzle?.difficulty,
+          date: state.date ?? undefined,
+        }),
       });
       const data: GameResponse | ErrorResponse = await response.json();
       if (epoch !== epochRef.current) return;
@@ -725,6 +770,7 @@ export const useGame = () => {
       savedRef.current = `${data.letters.join('/')}|${rackSnapshot(data.rack)}`;
       setNow(Date.now());
       setJudgingInput(null);
+      setSessionId((value) => value + 1);
       setState(stateFromGame(data));
     } catch (error) {
       if (epoch !== epochRef.current) return;
@@ -739,6 +785,7 @@ export const useGame = () => {
     state.status,
     state.mode,
     state.puzzle,
+    state.date,
     state.restarting,
     state.submitting,
     state.endingTurn,
@@ -779,6 +826,7 @@ export const useGame = () => {
               letters: lettersRef.current,
               rack: rackRef.current,
               difficulty: state.puzzle.difficulty,
+              date: state.date ?? undefined,
             }),
           });
           if (!saved.ok) throw new Error('Could not save progress');
@@ -820,6 +868,7 @@ export const useGame = () => {
       state.status,
       state.mode,
       state.puzzle,
+      state.date,
       state.completion,
       state.switchingDifficulty,
       state.submitting,
@@ -854,6 +903,7 @@ export const useGame = () => {
         body: JSON.stringify({
           letters: lettersRef.current,
           difficulty: state.puzzle.difficulty,
+          date: state.date ?? undefined,
           matchId: state.match?.id,
         }),
       });
@@ -863,6 +913,7 @@ export const useGame = () => {
         setState((prev) => ({
           ...prev,
           submitting: false,
+          submitFailed: false,
           completion: {
             elapsedMs: data.elapsedMs,
             rank: data.rank,
@@ -881,6 +932,7 @@ export const useGame = () => {
         setState((prev) => ({
           ...prev,
           submitting: false,
+          submitFailed: false,
           notice: `${data.wrongCount} ${
             data.wrongCount === 1 ? 'square is' : 'squares are'
           } wrong.`,
@@ -889,6 +941,7 @@ export const useGame = () => {
         setState((prev) => ({
           ...prev,
           submitting: false,
+          submitFailed: true,
           notice: data.message,
         }));
       }
@@ -898,6 +951,7 @@ export const useGame = () => {
       setState((prev) => ({
         ...prev,
         submitting: false,
+        submitFailed: true,
         notice: 'Could not submit. Try again.',
       }));
     }
@@ -905,6 +959,7 @@ export const useGame = () => {
     state.mode,
     state.match,
     state.puzzle,
+    state.date,
     state.completion,
     state.submitting,
     state.restarting,
@@ -971,6 +1026,7 @@ export const useGame = () => {
               letters: lettersRef.current,
               rack: rackRef.current,
               difficulty: previous.puzzle.difficulty,
+              date: previous.date ?? undefined,
             }),
           });
           if (!saved.ok) throw new Error('Could not save progress');
@@ -1066,7 +1122,10 @@ export const useGame = () => {
       setState({
         ...previous,
         matching: false,
-        notice: 'Could not find an opponent. Try again.',
+        notice:
+          error instanceof Error
+            ? error.message
+            : 'Could not find an opponent. Try again.',
       });
     }
   }, []);
@@ -1268,6 +1327,7 @@ export const useGame = () => {
     currentEntry,
     elapsedMs,
     now,
+    sessionId,
     judging,
     canEndTurn:
       state.status === 'ready' &&
@@ -1318,5 +1378,6 @@ export const useGame = () => {
     swapTurn,
     restart,
     selectDifficulty,
+    submit,
   };
 };

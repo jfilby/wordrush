@@ -248,7 +248,7 @@ export const markGenerating = async (
   const key = generationKey(target.date, target.difficulty);
   const tx = await watchOwnedLock(store, target, token);
   if (tx === null) return null;
-  await tx.watch(key, REGISTRY_KEY);
+  await tx.watch(key);
   await tx.multi();
   await tx.set(key, JSON.stringify(state));
   await tx.zAdd(REGISTRY_KEY, {
@@ -392,6 +392,28 @@ export const publishedDailyGameTargets = async (
     );
 };
 
+export type DailyGameScan = {
+  missing: DailyGameTarget[];
+  ready: DailyGameTarget[];
+};
+
+/** Reads a target list once, splitting valid stored games from missing ones. */
+export const scanDailyGames = async (
+  store: DailyGameRedis,
+  targets: readonly DailyGameTarget[]
+): Promise<DailyGameScan> => {
+  const values = await store.mGet(
+    targets.map((target) => dailyGameKey(target.date, target.difficulty))
+  );
+  const missing: DailyGameTarget[] = [];
+  const ready: DailyGameTarget[] = [];
+  targets.forEach((target, index) => {
+    const game = parseDailyGame(values[index] ?? undefined);
+    (game === null ? missing : ready).push(target);
+  });
+  return { missing, ready };
+};
+
 export const missingDailyGames = async (
   store: DailyGameRedis,
   now: Date
@@ -399,12 +421,45 @@ export const missingDailyGames = async (
   const targets = generationHorizon(now).flatMap((date) =>
     DIFFICULTIES.map((difficulty) => ({ date, difficulty }))
   );
-  const values = await store.mGet(
-    targets.map((target) => dailyGameKey(target.date, target.difficulty))
+  return (await scanDailyGames(store, targets)).missing;
+};
+
+/** The 14 retained dates plus the three upcoming dates. */
+const windowTargets = (now: Date): DailyGameTarget[] =>
+  rebuildDates(now).flatMap((date) =>
+    DIFFICULTIES.map((difficulty) => ({ date, difficulty }))
   );
-  return targets.filter(
-    (_, index) => parseDailyGame(values[index] ?? undefined) === null
-  );
+
+/**
+ * Reconciles the ready and recovery indexes with the stored games. This
+ * repairs missing derived keys and drops stale ready or recovery members.
+ */
+export const repairDailyIndexes = async (
+  store: DailyGameRedis,
+  now: Date = new Date()
+): Promise<number> => {
+  const targets = windowTargets(now);
+  const { missing, ready } = await scanDailyGames(store, targets);
+  const rows = (list: readonly DailyGameTarget[]) =>
+    list.map((target) => ({
+      member: memberOf(target),
+      score: utcDayStart(target.date),
+    }));
+  if (ready.length > 0) {
+    await store.zAdd(REGISTRY_KEY, ...rows(ready));
+    await store.zAdd(UPCOMING_KEY, ...rows(ready));
+    await store.zRem(
+      RECOVERY_KEY,
+      ready.map((target) => memberOf(target))
+    );
+  }
+  if (missing.length > 0) {
+    await store.zRem(
+      UPCOMING_KEY,
+      missing.map((target) => memberOf(target))
+    );
+  }
+  return ready.length + missing.length;
 };
 
 /** Player reads only flag recovery; they never invoke generation. */
