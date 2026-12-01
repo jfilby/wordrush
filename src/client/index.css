@@ -147,6 +147,10 @@
 }
 
 @media (prefers-color-scheme: dark) {
+  html {
+    background-color: var(--color-neutral-950);
+  }
+
   .board-surface {
     background-image: radial-gradient(
       circle at 1px 1px,
@@ -164,6 +168,7 @@
 
   html {
     -webkit-tap-highlight-color: transparent;
+    background-color: var(--color-neutral-50);
   }
 
   body {

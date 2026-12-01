@@ -140,7 +140,7 @@ export const GameHeader = ({
     <div
       className={
         'flex basis-full flex-wrap items-center justify-between gap-2 ' +
-        'sm:basis-auto sm:justify-end'
+        'sm:justify-end xl:basis-auto'
       }
     >
       <div
