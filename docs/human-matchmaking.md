@@ -21,7 +21,9 @@ attempt, score, or leaderboard entry.
 5. Turns alternate. Ending a turn judges only that player's move. The opponent
    sees the updated shared board and can then act. The server never makes a
    move on behalf of a human.
-6. Either player may leave the match. The remaining player is told that the
+6. Either player may leave the match. Before the first turn the match is void;
+   after it, leaving is a forfeit. Ranked results and ratings follow
+   `docs/leaderboard.md` from Phase 3. The remaining player is told that the
    opponent left and can return to matchmaking or the AI game.
 7. A completed match remains readable so a player can reload or review the
    result. Each player can then choose **Find another opponent**.
@@ -49,8 +51,13 @@ on different posts cannot be paired accidentally.
   turn clears those placements after judging them.
 - Human matches use the normal rack, inventory, scoring, wrong-letter, swap,
   and completion rules. No AI attempt or AI judgement exists in a human match.
-- A human match does not add either player to the daily leaderboard or use the
-  leaderboard solve timer. Its result is based on the normal race score.
+- A human match does not add either player to the AI daily leaderboard or use
+  the AI solve timer. Its result is based on the normal race score and feeds
+  the separate Human vs Human record and rating from Phase 3; see
+  `docs/leaderboard.md`.
+- Match state records the last turn time, the leaving player, and whether a
+  forfeit was decided, so expiry or reconnects cannot decide the same match
+  twice.
 - Expired waiting tickets and abandoned matches are recoverable. Expiration
   must not let a stale player overwrite a newer ticket or match.
 

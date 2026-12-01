@@ -27,7 +27,6 @@ import {
   getLeaderboard,
   getOpponent,
   loadAttempt,
-  rankOf,
   restartAttempt,
   saveState,
   submitAttempt,
@@ -35,6 +34,16 @@ import {
 import { isMatchMember, readMatch } from '../core/match';
 import { postDifficulty } from '../core/post';
 import { flagRecovery, loadDailyGame } from '../services/dailyGames/storage';
+import {
+  aiDailyRank,
+  getAiDailyLeaderboard,
+  readAiResult,
+} from '../services/leaderboard/store';
+import {
+  isLeaderboardCategory,
+  isLeaderboardPeriod,
+  type GlobalLeaderboardResponse,
+} from '../../shared/leaderboard';
 import {
   cancelMatchmaking,
   getActiveMatchmaking,
@@ -79,6 +88,21 @@ const dailyPuzzle = async (
   } catch (error) {
     console.error(`Daily game load failed for ${date}:${difficulty}`, error);
     return null;
+  }
+};
+
+const dailyBenchmark = async (
+  date: string,
+  difficulty: Difficulty
+): Promise<number | undefined> => {
+  try {
+    return (await loadDailyGame(redis, date, difficulty))?.aiBenchmark;
+  } catch (error) {
+    console.error(
+      `Daily benchmark load failed for ${date}:${difficulty}`,
+      error
+    );
+    return undefined;
   }
 };
 
@@ -183,8 +207,11 @@ const gamePayload = async (
 ): Promise<GameResponse> => {
   const attempt = await loadAttempt(date, difficulty, userId, puzzle);
   const leaderboard = await getLeaderboard(date, difficulty, userId);
+  const result = await readAiResult(redis, date, difficulty, userId);
   const rank =
-    attempt.elapsedMs === null ? null : await rankOf(date, difficulty, userId);
+    result === null
+      ? null
+      : await aiDailyRank(redis, date, difficulty, result);
   return {
     type: 'game',
     difficulty: difficulty,
@@ -199,7 +226,17 @@ const gamePayload = async (
     completion:
       attempt.elapsedMs === null
         ? null
-        : { elapsedMs: attempt.elapsedMs, rank: rank },
+        : {
+            elapsedMs: attempt.elapsedMs,
+            rank,
+            ...(result === null
+              ? {}
+              : {
+                  outcome: result.outcome,
+                  benchmark: result.opponentScore,
+                  score: result.score,
+                }),
+          },
     leaderboard: leaderboard,
     opponent: await getOpponent(date, difficulty),
   };
@@ -413,6 +450,44 @@ api.get('/game', async (c) => {
     console.error(`Game load failed for post ${postId}:`, error);
     return c.json<ErrorResponse>(
       { type: 'error', message: 'Failed to load game' },
+      500
+    );
+  }
+});
+
+api.get('/leaderboard', async (c) => {
+  const category = c.req.query('category') ?? 'ai';
+  if (!isLeaderboardCategory(category) || category !== 'ai') {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Leaderboard category is not available' },
+      400
+    );
+  }
+  const period = c.req.query('period') ?? 'daily';
+  if (!isLeaderboardPeriod(period) || period !== 'daily') {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Leaderboard period is not available' },
+      400
+    );
+  }
+  const requested = c.req.query('difficulty');
+  const difficulty = isDifficulty(requested)
+    ? requested
+    : postDifficulty(context.postData);
+  try {
+    const { userId } = await viewer();
+    return c.json<GlobalLeaderboardResponse>(
+      await getAiDailyLeaderboard({
+        store: redis,
+        date: utcDate(),
+        difficulty,
+        viewerId: userId,
+      })
+    );
+  } catch (error) {
+    console.error('Leaderboard load failed', error);
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Failed to load leaderboard' },
       500
     );
   }
@@ -632,6 +707,7 @@ api.post('/game/submit', async (c) => {
         400
       );
     }
+    const benchmark = await dailyBenchmark(date, difficulty);
     const result = await submitAttempt({
       date,
       difficulty,
@@ -640,6 +716,7 @@ api.post('/game/submit', async (c) => {
       puzzle,
       letters,
       matchId,
+      benchmark,
     });
     if (!result.correct) {
       return c.json<SubmitResponse>({
@@ -647,11 +724,19 @@ api.post('/game/submit', async (c) => {
         wrongCount: result.wrongCount,
       });
     }
+    const leaderboardResult = result.leaderboardResult;
     return c.json<SubmitResponse>({
       type: 'solved',
       elapsedMs: result.elapsedMs,
       rank: result.rank,
       leaderboard: result.leaderboard,
+      ...(leaderboardResult === null
+        ? {}
+        : {
+            outcome: leaderboardResult.outcome,
+            benchmark: leaderboardResult.opponentScore,
+            score: leaderboardResult.score,
+          }),
     });
   } catch (error) {
     return mutationFailed(c, error);

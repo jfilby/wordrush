@@ -126,6 +126,8 @@ const expectValidGame = (
   expect(game.version).toBe(DAILY_GAME_VERSION);
   expect(game.seed).toBe(seed);
   expect(game.generatedAt).toBe(Date.parse(`${DATE}T00:00:00Z`));
+  expect(typeof game.aiBenchmark).toBe('number');
+  expect(game.aiBenchmark).toBeGreaterThanOrEqual(0);
   expect(game.crossword.size).toBe(GRID_SIZES[difficulty]);
   expect(game.solution).toEqual(game.crossword.solution);
   expect(game.solution).not.toBe(game.crossword.solution);

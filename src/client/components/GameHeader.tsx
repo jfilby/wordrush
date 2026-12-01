@@ -15,6 +15,7 @@ type Props = {
   onRestart: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  onOpenLeaderboard: () => void;
 };
 
 const difficultyStyles: Record<Difficulty, string> = {
@@ -42,6 +43,22 @@ const RestartIcon = () => (
   >
     <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
     <path d="M3 3v5h5" />
+  </svg>
+);
+
+const TrophyIcon = () => (
+  <svg
+    aria-hidden="true"
+    className="size-4"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z" />
+    <path d="M7 6H4v2a4 4 0 0 0 4 4M17 6h3v2a4 4 0 0 1-4 4" />
   </svg>
 );
 
@@ -81,6 +98,7 @@ export const GameHeader = ({
   onRestart,
   soundEnabled,
   onToggleSound,
+  onOpenLeaderboard,
 }: Props) => (
   <header className="flex flex-wrap items-center gap-3">
     <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -160,6 +178,14 @@ export const GameHeader = ({
           );
         })}
       </div>
+      <Button
+        variant="quiet"
+        onClick={onOpenLeaderboard}
+        aria-label="View leaderboard"
+      >
+        <TrophyIcon />
+        <span className="hidden sm:inline">Leaderboard</span>
+      </Button>
       <Button
         variant="quiet"
         onClick={onRestart}

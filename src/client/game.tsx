@@ -4,13 +4,14 @@ import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CellPos } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
-import { DIFFICULTY_LABELS } from '../shared/difficulty';
+import { isDifficulty, type Difficulty } from '../shared/difficulty';
 import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GameHeader } from './components/GameHeader';
 import { GameResult } from './components/GameResult';
 import { Leaderboard } from './components/Leaderboard';
+import { LeaderboardOverlay } from './components/LeaderboardOverlay';
 import {
   GameModeSwitch,
   MatchEndedPanel,
@@ -54,6 +55,43 @@ export const App = () => {
   }, []);
   const [swapMode, setSwapMode] = useState(false);
   const [swapIds, setSwapIds] = useState<Set<string>>(() => new Set());
+  const [leaderboardOpen, setLeaderboardOpen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('view') === 'leaderboard'
+  );
+  const [leaderboardDifficulty, setLeaderboardDifficulty] =
+    useState<Difficulty | null>(() => {
+      if (typeof window === 'undefined') return null;
+      const requested = new URLSearchParams(window.location.search).get(
+        'difficulty'
+      );
+      return isDifficulty(requested) ? requested : null;
+    });
+  const overlayDifficulty =
+    leaderboardDifficulty ?? game.puzzle?.difficulty ?? 'easy';
+
+  const openLeaderboard = useCallback(() => {
+    const level = game.puzzle?.difficulty ?? overlayDifficulty;
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', 'leaderboard');
+    url.searchParams.set('category', 'ai');
+    url.searchParams.set('period', 'daily');
+    url.searchParams.set('difficulty', level);
+    window.history.replaceState(null, '', url);
+    setLeaderboardDifficulty(level);
+    setLeaderboardOpen(true);
+  }, [game.puzzle?.difficulty, overlayDifficulty]);
+
+  const closeLeaderboard = useCallback(() => {
+    setLeaderboardOpen(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('view');
+    url.searchParams.delete('category');
+    url.searchParams.delete('period');
+    url.searchParams.delete('difficulty');
+    window.history.replaceState(null, '', url);
+  }, []);
 
   const clearSwap = useCallback(() => {
     setSwapMode(false);
@@ -244,6 +282,7 @@ export const App = () => {
           }}
           soundEnabled={soundEnabled}
           onToggleSound={toggleSound}
+          onOpenLeaderboard={openLeaderboard}
         />
 
         <div className="flex justify-end">
@@ -275,6 +314,13 @@ export const App = () => {
         />
 
         {showResult && <GameResult text={resultText} tone={resultTone} />}
+        {showResult && (
+          <div className="flex justify-center">
+            <Button variant="secondary" onClick={openLeaderboard}>
+              View leaderboard
+            </Button>
+          </div>
+        )}
 
         {matchEnded &&
           game.match !== null &&
@@ -299,6 +345,10 @@ export const App = () => {
             Solved in {formatTime(game.completion.elapsedMs)}
             {game.completion.rank !== null &&
               ` · rank #${game.completion.rank}`}
+            {game.completion.outcome !== undefined &&
+              ` · leaderboard ${game.completion.outcome}`}
+            {game.completion.benchmark !== undefined &&
+              ` · AI target ${game.completion.benchmark}`}
           </Alert>
         )}
 
@@ -547,14 +597,17 @@ export const App = () => {
                 </p>
               </Card>
             ) : (
-              <Leaderboard
-                rows={game.leaderboard}
-                label={`${DIFFICULTY_LABELS[puzzle.difficulty]} solves`}
-              />
+              <Leaderboard onOpen={openLeaderboard} />
             )}
           </div>
         </div>
       </main>
+      <LeaderboardOverlay
+        open={leaderboardOpen}
+        difficulty={overlayDifficulty}
+        onDifficultyChange={(level) => setLeaderboardDifficulty(level)}
+        onClose={closeLeaderboard}
+      />
     </div>
   );
 };

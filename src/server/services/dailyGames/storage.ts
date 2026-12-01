@@ -22,6 +22,8 @@ import {
   type GenerationState,
 } from '../../../shared/dailyGame';
 import { DIFFICULTIES, type Difficulty } from '../../../shared/difficulty';
+import { aiDailyLeaderboardKeys } from '../../../shared/leaderboard';
+import { aiLeaderboardPlayerIds } from '../leaderboard/store';
 
 export const UPCOMING_KEY = 'games:upcoming';
 export const REGISTRY_KEY = 'games:registry';
@@ -217,8 +219,18 @@ export const publishDailyGame = async (
   const statusKey = generationKey(target.date, target.difficulty);
   const lockKey = generationLockKey(target.date, target.difficulty);
   const prefix = statePrefix(target);
-  const players = await store.hKeys(`${prefix}:players`);
-  const resetKeys = stateKeys(target, players);
+  const players = unique([
+    ...(await store.hKeys(`${prefix}:players`)),
+    ...(await aiLeaderboardPlayerIds(
+      store,
+      target.date,
+      target.difficulty
+    )),
+  ]);
+  const resetKeys = unique([
+    ...stateKeys(target, players),
+    ...aiDailyLeaderboardKeys(target.date, target.difficulty, players),
+  ]);
   const previous =
     (await loadGenerationState(store, target)) ?? emptyState(target, game.seed);
   const state: GenerationState = {

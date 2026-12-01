@@ -45,6 +45,7 @@ describe('ui smoke', () => {
         onRestart: noop,
         soundEnabled: true,
         onToggleSound: noop,
+        onOpenLeaderboard: noop,
       }),
       h(GameResult, { text: 'You win!', tone: 'win' }),
       h(GameResult, { text: 'You lose', tone: 'lose' }),
@@ -70,7 +71,7 @@ describe('ui smoke', () => {
         activeKey: null,
         onSelect: noop,
       }),
-      h(Leaderboard, { rows: [] }),
+      h(Leaderboard, { onOpen: noop }),
       h(DragBoard, {
         puzzle,
         letters: emptyGrid(puzzle),

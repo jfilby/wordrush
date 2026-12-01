@@ -13,6 +13,7 @@ import {
   type RackTile,
 } from '../../shared/api';
 import type { Difficulty } from '../../shared/difficulty';
+import type { AiLeaderboardResult } from '../../shared/leaderboard';
 import {
   EMPTY,
   RACK_SIZE,
@@ -32,6 +33,11 @@ import {
   type LetterGrid,
 } from '../../shared/crossword';
 import { takeAiTurn } from './ai';
+import {
+  aiDailyRank,
+  ensureAiFirstOpen,
+  recordAiResult,
+} from '../services/leaderboard/store';
 import {
   acquireTokenLock,
   assertTokenLock,
@@ -108,6 +114,7 @@ export type SubmitResult =
       elapsedMs: number;
       rank: number | null;
       leaderboard: LeaderboardRow[];
+      leaderboardResult: AiLeaderboardResult | null;
     };
 
 const statePrefix = (
@@ -512,6 +519,7 @@ export const loadAttempt = async (
   const key = attemptKey(date, difficulty, userId, matchId);
   const stored = await redis.hGetAll(key);
   const startedAt = positiveNumber(stored.startedAt);
+  const createdAt = startedAt ?? Date.now();
   const turn = positiveNumber(stored.turn) ?? 1;
   const elapsedMs = positiveNumber(stored.elapsedMs);
   let board = await loadBoard(
@@ -539,12 +547,12 @@ export const loadAttempt = async (
     pileCount: board.inventory.length,
     turn,
     score,
-    startedAt: startedAt ?? Date.now(),
+    startedAt: createdAt,
     elapsedMs,
   };
 
   if (startedAt === null) {
-    const now = result.startedAt;
+    const now = createdAt;
     if (matchId === undefined) {
       await redis.hSet(playersKey(date, difficulty), { [userId]: '1' });
     }
@@ -557,7 +565,17 @@ export const loadAttempt = async (
       score: String(score),
       pending: '{}',
     });
-    return result;
+    const firstOpenAt =
+      matchId === undefined
+        ? await ensureAiFirstOpen(
+            redis,
+            date,
+            difficulty,
+            userId,
+            createdAt
+          )
+        : createdAt;
+    return { ...result, startedAt: firstOpenAt };
   }
 
   if (storedRack === null) {
@@ -567,7 +585,11 @@ export const loadAttempt = async (
   if (scoreNumber(stored.score) !== score) {
     await redis.hSet(key, { score: String(score) });
   }
-  return result;
+  const firstOpenAt =
+    matchId === undefined
+      ? await ensureAiFirstOpen(redis, date, difficulty, userId, createdAt)
+      : createdAt;
+  return { ...result, startedAt: firstOpenAt };
 };
 
 const requireMatchMember = (
@@ -1447,6 +1469,7 @@ const recordSolve = async (params: {
   puzzle: Crossword;
   letters: LetterGrid;
   matchId?: string;
+  benchmark?: number;
 }): Promise<SubmitResult> => {
   const { date, difficulty, userId, username, puzzle, letters } = params;
   const matchId = params.matchId;
@@ -1487,26 +1510,42 @@ const recordSolve = async (params: {
       completedAt: String(Date.now()),
       pending: '{}',
     });
-    return { correct: true, elapsedMs, rank: null, leaderboard: [] };
+    return {
+      correct: true,
+      elapsedMs,
+      rank: null,
+      leaderboard: [],
+      leaderboardResult: null,
+    };
   }
   const recorded = positiveNumber(stored.elapsedMs);
   let elapsedMs = recorded;
+  let completedAt = positiveNumber(stored.completedAt);
+  let score = scoreNumber(stored.score);
 
   if (elapsedMs === null) {
-    const startedAt = positiveNumber(stored.startedAt) ?? Date.now();
-    elapsedMs = Math.max(1, Date.now() - startedAt);
+    completedAt = Date.now();
+    const startedAt = positiveNumber(stored.startedAt) ?? completedAt;
+    const firstOpenAt = await ensureAiFirstOpen(
+      redis,
+      date,
+      difficulty,
+      userId,
+      startedAt,
+      completedAt
+    );
+    elapsedMs = Math.max(1, completedAt - firstOpenAt);
     const scores = scoresKey(date, difficulty);
     const previous = await redis.zScore(scores, userId);
     // Never publish the client's grid to the shared board: it would hand the
     // answer to later players and reassign everyone's ownership.
     const board = await loadBoard(date, difficulty, puzzle, emptyGrid(puzzle));
+    score = scoreFor(puzzle, board, missesNumber(stored.misses), userId);
     await redis.hSet(key, {
       letters: JSON.stringify(letters),
-      score: String(
-        scoreFor(puzzle, board, missesNumber(stored.misses), userId)
-      ),
+      score: String(score),
       elapsedMs: String(elapsedMs),
-      completedAt: String(Date.now()),
+      completedAt: String(completedAt),
       pending: '{}',
     });
     await redis.hSet(namesKey(date, difficulty), { [userId]: username });
@@ -1515,11 +1554,32 @@ const recordSolve = async (params: {
     }
   }
 
+  const leaderboardResult =
+    params.benchmark === undefined
+      ? null
+      : await recordAiResult({
+          store: redis,
+          date,
+          difficulty,
+          userId,
+          username,
+          completedAt: completedAt ?? Date.now(),
+          elapsedMs,
+          score,
+          benchmark: params.benchmark,
+        });
+
+  const rank =
+    leaderboardResult === null
+      ? null
+      : await aiDailyRank(redis, date, difficulty, leaderboardResult);
+
   return {
     correct: true,
     elapsedMs,
-    rank: await rankOf(date, difficulty, userId),
+    rank,
     leaderboard: await getLeaderboard(date, difficulty, userId),
+    leaderboardResult,
   };
 };
 

@@ -106,13 +106,14 @@ describe('App', () => {
     gameState.opponent.score = 0;
     gameState.rack = [{ id: 'r1', letter: 'A' }];
     gameState.swapTurn = async () => true;
+    vi.unstubAllGlobals();
   });
 
   it('renders the ready screen', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     await mountApp();
     expect(document.body.textContent).toContain(puzzle.title);
-    expect(document.body.textContent).toContain('Easy solves');
+    expect(document.body.textContent).toContain('Daily leaderboard');
     expect(document.querySelector('[aria-label="Race status"]')).not.toBeNull();
     expect(
       document.querySelectorAll('[aria-label="Difficulty"] button')
@@ -134,6 +135,55 @@ describe('App', () => {
     });
     expect(document.body.textContent).toContain('1 selected');
     expect(document.body.textContent).toContain('Swap 1 & end turn');
+  });
+
+  it('opens the leaderboard overlay from the header', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          category: 'ai',
+          period: 'daily',
+          difficulty: 'easy',
+          enabled: true,
+          rows: [
+            {
+              rank: 1,
+              username: 'alice',
+              isCurrentUser: true,
+              stats: { wins: 1, bestTimeMs: 5000, streak: 1 },
+            },
+          ],
+          viewerRow: null,
+          viewerResult: {
+            outcome: 'win',
+            elapsedMs: 5000,
+            score: 10,
+            opponentScore: 5,
+            rank: 1,
+          },
+          updatedAt: 1,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await mountApp();
+    const trigger = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Leaderboard'
+    );
+    if (!trigger) throw new Error('leaderboard trigger missing');
+    await act(async () => {
+      trigger.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/leaderboard?category=ai&period=daily&difficulty=easy'
+    );
+    expect(document.body.textContent).toContain('Global rankings');
+    expect(document.body.textContent).toContain('u/alice');
+    vi.unstubAllGlobals();
   });
 
   it('offers human mode and starts matchmaking', async () => {
@@ -179,7 +229,7 @@ describe('App', () => {
     expect(document.body.textContent).toContain(
       'Waiting for bob to finish their turn.'
     );
-    expect(document.body.textContent).not.toContain('Easy solves');
+    expect(document.body.textContent).not.toContain('Daily leaderboard');
     expect(
       [...document.querySelectorAll('button')].some(
         (button) => button.textContent === 'End turn→'

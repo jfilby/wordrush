@@ -111,6 +111,10 @@ the date-only key is extended with a difficulty suffix:
 remove failed-generation metadata that never entered the ready-only
 `games:upcoming` index.
 
+A complete `DailyGame` also stores `aiBenchmark`, the immutable score used by
+`docs/leaderboard.md`. It is validated and written in the same publish
+transaction as the crossword.
+
 ## Publication and status transitions
 
 ```text
@@ -126,9 +130,11 @@ ready --explicit moderator force--> generating
 - **missing**: no game key and no usable status. It is eligible for generation.
 - **generating**: lock acquisition and the status write are conditional on the
   worker still owning its unique token. Attempt count and start time are stored.
-- **ready**: one Redis transaction writes the complete game, adds the upcoming
-  and registry members, writes ready status, clears recovery, resets old game
-  state, and releases the lock. A failed `WATCH`/`EXEC` commits none of these.
+- **ready**: one Redis transaction writes the game key first, then the upcoming
+  and registry members, ready status, recovery clear, old state reset, and lock
+  release. A failed `WATCH`/`EXEC` leaves the publish unconfirmed; the worker
+  re-reads and retries. A present game key with missing derived keys is
+  repaired from the game key by maintenance.
 - **failed**: no new game or upcoming member is published. Error, finish time,
   and attempt count remain available for monitoring. The next maintenance run
   retries it automatically.
@@ -137,9 +143,9 @@ ready --explicit moderator force--> generating
   because it no longer owns the token.
 - **forced replacement**: normal maintenance never changes a ready game. Force
   uses a new seed and keeps the old validated game readable while the candidate
-  is generated. The atomic swap deletes progress and leaderboard state for that
-  variant. If generation fails, the old game remains available and status records
-  the failed replacement.
+  is generated. The atomic swap deletes progress for that variant and voids its
+  AI leaderboard results; see `docs/leaderboard.md`. If generation fails, the
+  old game remains available and status records the failed replacement.
 
 The existence check runs again after lock acquisition. The publish transaction
 also watches the game key, so concurrent workers cannot overwrite a winner.

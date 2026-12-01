@@ -87,5 +87,7 @@ These caught a `dragology` constraint: SVG groups must not have a React
 ## Non-goals
 
 The original visual polish pass made no behaviour, API, or state changes.
-Human matchmaking behaviour is specified in `docs/human-matchmaking.md`. No new
-dependencies or custom fonts are loaded over the network.
+Human matchmaking behaviour is specified in `docs/human-matchmaking.md`. The
+global leaderboard overlay, tabs, and qualification rules are specified in
+`docs/leaderboard.md`. No new dependencies or custom fonts are loaded over the
+network.

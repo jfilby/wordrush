@@ -1,5 +1,6 @@
 import { RACK_SIZE, type CellPos, type PuzzleView } from './crossword';
 import type { Difficulty } from './difficulty';
+import type { AiOutcome } from './leaderboard';
 
 export type LeaderboardRow = {
   rank: number;
@@ -11,6 +12,9 @@ export type LeaderboardRow = {
 export type CompletionView = {
   elapsedMs: number;
   rank: number | null;
+  outcome?: AiOutcome;
+  benchmark?: number;
+  score?: number;
 };
 
 export type MatchStatus = 'active' | 'completed' | 'abandoned';
@@ -190,6 +194,9 @@ export type SubmitResponse =
       elapsedMs: number;
       rank: number | null;
       leaderboard: LeaderboardRow[];
+      outcome?: AiOutcome;
+      benchmark?: number;
+      score?: number;
     }
   | {
       type: 'incorrect';

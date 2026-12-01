@@ -24,6 +24,8 @@ import {
   GRID_SIZES,
   type Difficulty,
 } from '../../shared/difficulty';
+import type { GlobalLeaderboardResponse } from '../../shared/leaderboard';
+import { isGlobalLeaderboardResponse } from '../../shared/leaderboard';
 
 const mock = vi.hoisted(() => {
   const strings = new Map<string, string>();
@@ -52,7 +54,9 @@ const mock = vi.hoisted(() => {
   const sortedScores = (key: string): { member: string; score: number }[] =>
     [...zsetOf(key).entries()]
       .map(([member, score]) => ({ member, score }))
-      .sort((a, b) => a.score - b.score);
+      .sort(
+        (a, b) => a.score - b.score || a.member.localeCompare(b.member)
+      );
 
   const fingerprint = (key: string): string => {
     const hash = hashes.get(key);
@@ -235,10 +239,43 @@ const mock = vi.hoisted(() => {
     },
     zRange: async (
       key: string,
-      start: number,
-      stop: number
-    ): Promise<{ member: string; score: number }[]> =>
-      sortedScores(key).slice(start, stop + 1),
+      start: number | string,
+      stop: number | string,
+      options?: {
+        by?: 'score' | 'lex' | 'rank';
+        limit?: { offset: number; count: number };
+        reverse?: boolean;
+      }
+    ): Promise<{ member: string; score: number }[]> => {
+      let rows = sortedScores(key);
+      if (options?.reverse === true) rows = [...rows].reverse();
+      if (options?.by === 'lex') {
+        const lower =
+          typeof start === 'string' && start !== '-'
+            ? start.replace(/^[[(]/, '')
+            : null;
+        const upper =
+          typeof stop === 'string' && stop !== '+'
+            ? stop.replace(/^[[(]/, '')
+            : null;
+        if (lower !== null) {
+          rows = rows.filter((row) => row.member >= lower);
+        }
+        if (upper !== null) {
+          rows = rows.filter((row) => row.member <= upper);
+        }
+        const limit = options.limit;
+        if (limit !== undefined) {
+          rows = rows.slice(limit.offset, limit.offset + limit.count);
+        }
+        return rows;
+      }
+      if (typeof start === 'number' && typeof stop === 'number') {
+        const end = stop < 0 ? rows.length + stop : stop;
+        return rows.slice(start, end + 1);
+      }
+      return rows;
+    },
   };
 
   const context: {
@@ -363,6 +400,7 @@ const makeDailyGame = (
   crossword,
   solution: [...crossword.solution],
   generatedAt: Date.parse(`${date}T00:00:00Z`),
+  aiBenchmark: 0,
 });
 
 const seedDailyGame = async (
@@ -498,7 +536,6 @@ describe('game API', () => {
     const game = await getGame();
 
     expect(game.puzzle.id).toBe(dailyGameId(TEST_DATE, 'easy'));
-    expect(get).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledWith(dailyGameKey(TEST_DATE, 'easy'));
   });
 
@@ -1568,7 +1605,7 @@ describe('game API', () => {
     expect(restarted.rack).toHaveLength(5);
     expect(restarted.turn).toBe(1);
     expect(restarted.completion).toBeNull();
-    expect(restarted.startedAt).toBe(Date.now());
+    expect(restarted.startedAt).toBe(started.startedAt);
     expect(restarted.leaderboard.map((row) => row.username)).toContain('alice');
   });
 
@@ -1657,8 +1694,17 @@ describe('game API', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
 
-    await getGame();
+    const aliceGame = await getGame();
     vi.advanceTimersByTime(5000);
+    const aliceCell = puzzle.cells.find((cell) => !cell.block);
+    if (!aliceCell) throw new Error('puzzle too small');
+    const aliceTile = makeTiles([answerAt(aliceCell)], 'alice')[0];
+    if (!aliceTile) throw new Error('tile missing');
+    issueRack('u1', [aliceTile]);
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(aliceGame.letters, aliceCell, aliceTile.letter),
+      rack: [],
+    });
 
     const alice = await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
@@ -1671,8 +1717,21 @@ describe('game API', () => {
 
     // Faster second solver overtakes her.
     signIn('u2', 'bob');
-    await getGame();
+    const bobGame = await getGame();
     vi.advanceTimersByTime(3000);
+    const bobCell = puzzle.cells.find(
+      (cell) =>
+        !cell.block &&
+        bobGame.letters[cell.row]?.[cell.col] === '.'
+    );
+    if (!bobCell) throw new Error('no empty square for bob');
+    const bobTile = makeTiles([answerAt(bobCell)], 'bob')[0];
+    if (!bobTile) throw new Error('tile missing');
+    issueRack('u2', [bobTile]);
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(bobGame.letters, bobCell, bobTile.letter),
+      rack: [],
+    });
 
     const bob = await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
@@ -1688,10 +1747,54 @@ describe('game API', () => {
 
     signIn('u1', 'alice');
     const aliceView = await getGame();
-    expect(aliceView.completion).toEqual({ elapsedMs: 5000, rank: 2 });
+    expect(aliceView.completion).toMatchObject({ elapsedMs: 5000, rank: 2 });
     signIn('u2', 'bob');
     const bobView = await getGame();
-    expect(bobView.completion).toEqual({ elapsedMs: 3000, rank: 1 });
+    expect(bobView.completion).toMatchObject({ elapsedMs: 3000, rank: 1 });
+  });
+
+  it('serves the global daily leaderboard and rejects locked filters', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+
+    const game = await getGame();
+    vi.advanceTimersByTime(4000);
+    const moved = moveWith(game.letters);
+    await postJson<EndTurnResponse>('/game/turn', moved);
+    await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+
+    const response = await api.request(
+      '/leaderboard?category=ai&period=daily&difficulty=easy'
+    );
+    expect(response.status).toBe(200);
+    const body: unknown = await response.json();
+    if (!isGlobalLeaderboardResponse(body)) {
+      throw new Error('Invalid leaderboard response');
+    }
+    const leaderboard: GlobalLeaderboardResponse = body;
+    expect(leaderboard).toMatchObject({
+      category: 'ai',
+      period: 'daily',
+      difficulty: 'easy',
+      enabled: true,
+    });
+    expect(leaderboard.rows).toHaveLength(1);
+    expect(leaderboard.rows[0]).toMatchObject({
+      rank: 1,
+      username: 'alice',
+      isCurrentUser: true,
+    });
+    expect(leaderboard.rows[0]?.stats.bestTimeMs).toBe(4000);
+    expect(leaderboard.viewerResult).toMatchObject({
+      outcome: 'win',
+      elapsedMs: 4000,
+      rank: 1,
+    });
+
+    expect((await api.request('/leaderboard?category=human')).status).toBe(400);
+    expect((await api.request('/leaderboard?period=weekly')).status).toBe(400);
   });
 });
 

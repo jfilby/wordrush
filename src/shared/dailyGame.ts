@@ -13,7 +13,7 @@ import {
 } from './difficulty';
 
 /** Bump when the generation rules change in a incompatible way. */
-export const DAILY_GAME_VERSION = 1;
+export const DAILY_GAME_VERSION = 2;
 export const GENERATION_HORIZON_DAYS = 3;
 export const RETENTION_DAYS = 14;
 
@@ -26,6 +26,8 @@ export type DailyGame = {
   crossword: Crossword;
   solution: string[];
   generatedAt: number;
+  /** Immutable AI score used by the daily leaderboard. */
+  aiBenchmark?: number;
 };
 
 export type GenerationStatus = 'missing' | 'generating' | 'ready' | 'failed';
@@ -263,6 +265,15 @@ export const parseDailyGame = (raw: string | undefined): DailyGame | null => {
     }
     const crossword = readCrossword(value.crossword);
     if (crossword === null || !isPlayableCrossword(crossword)) return null;
+    const rawBenchmark = value.aiBenchmark;
+    const aiBenchmark =
+      typeof rawBenchmark === 'number' &&
+      Number.isFinite(rawBenchmark) &&
+      rawBenchmark >= 0
+        ? rawBenchmark
+        : undefined;
+    if (rawBenchmark !== undefined && aiBenchmark === undefined) return null;
+    if (value.version >= 2 && aiBenchmark === undefined) return null;
     if (
       value.id !== dailyGameId(value.date, value.difficulty) ||
       crossword.id !== value.id ||
@@ -280,6 +291,7 @@ export const parseDailyGame = (raw: string | undefined): DailyGame | null => {
       crossword,
       solution: [...crossword.solution],
       generatedAt: value.generatedAt,
+      ...(aiBenchmark === undefined ? {} : { aiBenchmark }),
     };
   } catch {
     return null;

@@ -26,6 +26,7 @@ import {
   isDifficulty,
   type Difficulty,
 } from '../../../shared/difficulty';
+import { computeAiBenchmark } from '../../core/ai';
 
 const MAX_RESTARTS = 16;
 const MAX_SEARCH_NODES = 4_000;
@@ -832,6 +833,7 @@ const finalizeGame = (
     crossword,
     solution: [...crossword.solution],
     generatedAt: utcDayStart(target.date),
+    aiBenchmark: computeAiBenchmark(crossword),
   };
 };
 

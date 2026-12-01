@@ -55,6 +55,7 @@ Redis keys include the tier so attempts and leaderboards never mix:
 
 The timer, score, completion state, and leaderboard are separate per UTC date
 and difficulty. Switching levels preserves the player's progress in each one.
+See `docs/leaderboard.md` for the cross-post rankings.
 
 ## Post creation
 

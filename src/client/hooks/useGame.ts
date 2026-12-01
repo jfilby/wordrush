@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  CompletionView,
   EndTurnResponse,
   ErrorResponse,
   GameResponse,
@@ -61,7 +62,7 @@ type State = {
   cursor: Cursor | null;
   startedAt: number;
   username: string;
-  completion: { elapsedMs: number; rank: number | null } | null;
+  completion: CompletionView | null;
   leaderboard: LeaderboardRow[];
   opponent: OpponentView;
   notice: string | null;
@@ -862,7 +863,17 @@ export const useGame = () => {
         setState((prev) => ({
           ...prev,
           submitting: false,
-          completion: { elapsedMs: data.elapsedMs, rank: data.rank },
+          completion: {
+            elapsedMs: data.elapsedMs,
+            rank: data.rank,
+            ...(data.outcome === undefined
+              ? {}
+              : { outcome: data.outcome }),
+            ...(data.benchmark === undefined
+              ? {}
+              : { benchmark: data.benchmark }),
+            ...(data.score === undefined ? {} : { score: data.score }),
+          },
           leaderboard: data.leaderboard,
           notice: null,
         }));

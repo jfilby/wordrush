@@ -1,9 +1,15 @@
 import type { RackTile } from '../../shared/api';
+import { AI_BENCHMARK_FRACTION } from '../../shared/leaderboard';
 import {
   EMPTY,
   cellCorrect,
   cellKey,
+  completedWordBonusOwned,
+  correctCellsOwned,
+  drawRack,
+  emptyGrid,
   entryCorrect,
+  isSolved,
   oneAwayEntries,
   RACK_SIZE,
   type CellPos,
@@ -209,4 +215,96 @@ export const takeAiTurn = (params: {
     placed: chosen.length,
     completed: newlyCompleted(crossword, before, letters).length,
   };
+};
+
+const BENCHMARK_ID = 'wordrush-ai-benchmark';
+const BENCHMARK_OPPONENT = 'wordrush-ai-reference';
+const BENCHMARK_TURNS = 200;
+
+const fnv1a = (value: string): number => {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+};
+
+const mulberry32 = (seed: number): (() => number) => {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+/**
+ * Deterministic solo AI playout used as the daily ranking target.
+ * The AI owns every correct cell it places, so misses are always zero.
+ */
+export const computeAiBenchmark = (
+  crossword: Crossword,
+  fraction: number = AI_BENCHMARK_FRACTION
+): number => {
+  const random = mulberry32(fnv1a(crossword.id));
+  let letters = emptyGrid(crossword);
+  const owners: Record<string, string> = {};
+  const completers: Record<string, string> = {};
+  let sequence = 0;
+  const draw = (count: number): RackTile[] =>
+    drawRack(crossword, letters, count, random).map((letter) => ({
+      id: `benchmark-${sequence++}`,
+      letter,
+    }));
+  let rack = draw(RACK_SIZE);
+
+  for (let turn = 0; turn < BENCHMARK_TURNS; turn += 1) {
+    if (isSolved(crossword, letters)) break;
+    const move = takeAiTurn({
+      crossword,
+      letters,
+      rack,
+      owners,
+      opponentId: BENCHMARK_OPPONENT,
+      random,
+    });
+    if (move.placed === 0) {
+      const refill = draw(RACK_SIZE);
+      if (refill.length === 0) break;
+      rack = refill;
+      continue;
+    }
+
+    letters = move.letters;
+    for (const cell of crossword.cells) {
+      if (cell.block) continue;
+      const key = cellKey(cell);
+      if (owners[key] !== undefined) continue;
+      if (cellCorrect(crossword, letters, cell)) owners[key] = BENCHMARK_ID;
+    }
+    for (const entry of crossword.entries) {
+      if (completers[entry.key] !== undefined) continue;
+      if (entryCorrect(crossword, letters, entry)) {
+        completers[entry.key] = BENCHMARK_ID;
+      }
+    }
+
+    rack = move.rack;
+    if (rack.length < RACK_SIZE) {
+      rack = [...rack, ...draw(RACK_SIZE - rack.length)];
+    }
+  }
+
+  if (!isSolved(crossword, letters)) {
+    throw new Error('AI benchmark could not solve the puzzle');
+  }
+
+  const score =
+    correctCellsOwned(crossword, letters, owners, BENCHMARK_ID) +
+    completedWordBonusOwned(crossword, letters, completers, BENCHMARK_ID);
+  const bounded = Math.min(1, Math.max(0, fraction));
+  return Math.max(0, Math.floor(score * bounded));
 };

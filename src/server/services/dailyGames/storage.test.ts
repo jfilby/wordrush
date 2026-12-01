@@ -19,6 +19,12 @@ import {
   type DailyGame,
   type DailyGameTarget,
 } from '../../../shared/dailyGame';
+import {
+  aiDayKey,
+  aiFirstOpenKey,
+  aiPlayersKey,
+  aiResultKey,
+} from '../../../shared/leaderboard';
 import { GRID_SIZES } from '../../../shared/difficulty';
 import {
   GENERATION_LOCK_SECONDS,
@@ -320,6 +326,7 @@ const makeGame = (
     crossword,
     solution: [...rows],
     generatedAt: options.generatedAt ?? NOW,
+    aiBenchmark: 0,
   };
 };
 
@@ -459,6 +466,22 @@ describe('daily game publication', () => {
     const member = dailyGameMember(TARGET.date, TARGET.difficulty);
     redis.zAdd(RECOVERY_KEY, { member, score: NOW });
     redis.zAdd(UPCOMING_KEY, { member: 'other:easy', score: NOW - 1 });
+    const lbDay = aiDayKey(TARGET.date, TARGET.difficulty);
+    const lbPlayers = aiPlayersKey(TARGET.date, TARGET.difficulty);
+    const lbResult = aiResultKey(
+      TARGET.date,
+      TARGET.difficulty,
+      'cara'
+    );
+    const lbFirst = aiFirstOpenKey(
+      TARGET.date,
+      TARGET.difficulty,
+      'cara'
+    );
+    redis.zAdd(lbDay, { member: 'old-winner', score: 0 });
+    redis.zAdd(lbPlayers, { member: 'cara', score: 0 });
+    redis.write(lbResult, '{"old":true}');
+    redis.write(lbFirst, '1000');
 
     const gameKey = dailyGameKey(TARGET.date, TARGET.difficulty);
     const statusKey = generationKey(TARGET.date, TARGET.difficulty);
@@ -495,6 +518,10 @@ describe('daily game publication', () => {
     });
     expect(redis.zRange(RECOVERY_KEY, 0, -1, { by: 'rank' })).toEqual([]);
     for (const key of resetKeys) expect(redis.read(key)).toBeUndefined();
+    expect(redis.zRange(lbDay, 0, -1, { by: 'rank' })).toEqual([]);
+    expect(redis.zRange(lbPlayers, 0, -1, { by: 'rank' })).toEqual([]);
+    expect(redis.read(lbResult)).toBeUndefined();
+    expect(redis.read(lbFirst)).toBeUndefined();
     expect(await redis.store.hKeys(playersKey)).toEqual([]);
     expect(
       redis.read(generationLockKey(TARGET.date, TARGET.difficulty))

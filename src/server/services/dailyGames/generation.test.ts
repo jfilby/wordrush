@@ -314,6 +314,7 @@ const makeGame = (
     crossword,
     solution: [...rows],
     generatedAt: options.generatedAt ?? NOW,
+    aiBenchmark: 0,
   };
 };
 
