@@ -43,10 +43,12 @@ npm run dev
 ```
 
 Then use the subreddit menu item **Create a new post**, enter a game name (or
-leave it blank), and pick a difficulty. New posts use the compact height; for
-posts made by older versions, the **Compact this post** menu action shrinks
-them in place. The **Daily posts** menu item controls automatic daily posting;
-installations upgraded from an earlier version are opted out until enabled.
+leave it blank), and pick a difficulty. Posts carry a difficulty-colored
+banner: green for Easy, blue for Medium and red for Hard. New posts use the
+compact height; for posts made by older versions, the **Compact this post**
+menu action shrinks them in place. The **Daily posts** menu item controls
+automatic daily posting; installations upgraded from an earlier version are
+opted out until enabled.
 
 ## Commands
 

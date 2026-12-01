@@ -11,9 +11,10 @@ When enabled, WordRush creates one post per difficulty each UTC day:
 
 Names follow `docs/game-names.md` and are picked by the normal generator.
 Each post stores `{ name, difficulty }` in `postData` and uses the compact
-96 px style, exactly like a moderator-created post. Players can still switch
-difficulty inside a post, so the three posts are entry points rather than
-separate puzzles.
+96 px style, exactly like a moderator-created post. The inline banner colors
+itself from that difficulty: green Easy, blue Medium and red Hard. Players can
+still switch difficulty inside a post, so the three posts are entry points
+rather than separate puzzles.
 
 ## Opt-in and toggle
 

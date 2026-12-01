@@ -70,20 +70,27 @@ type LabelProps = {
   className?: string;
 };
 
+type EyebrowTone = 'brand' | 'dark' | 'light';
+
 type EyebrowProps = LabelProps & {
-  onDark?: boolean;
+  tone?: EyebrowTone;
+};
+
+const eyebrowTones: Readonly<Record<EyebrowTone, string>> = {
+  brand: 'text-brand-text',
+  dark: 'text-brand-soft',
+  light: 'text-white/75',
 };
 
 export const Eyebrow = ({
   children,
   className = '',
-  onDark = false,
+  tone = 'brand',
 }: EyebrowProps) => (
   <p
     className={
       'text-[10px] font-bold uppercase tracking-[0.2em] ' +
-      (onDark ? 'text-brand-soft' : 'text-brand-text') +
-      ` ${className}`
+      `${eyebrowTones[tone]} ${className}`
     }
   >
     {children}

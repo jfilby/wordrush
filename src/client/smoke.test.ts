@@ -2,6 +2,7 @@ import { createElement as h } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { buildCrossword, emptyGrid } from '../shared/crossword';
+import { DIFFICULTIES } from '../shared/difficulty';
 import { testPuzzleSpec } from './testPuzzle';
 import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
@@ -9,6 +10,7 @@ import { GameHeader } from './components/GameHeader';
 import { GameResult } from './components/GameResult';
 import { Leaderboard } from './components/Leaderboard';
 import { RacePanel } from './components/RacePanel';
+import { SplashBanner } from './components/SplashBanner';
 import {
   Alert,
   BrandMark,
@@ -72,6 +74,7 @@ describe('ui smoke', () => {
         onSelect: noop,
       }),
       h(Leaderboard, { onOpen: noop }),
+      h(SplashBanner, { difficulty: 'medium', onPlay: noop }),
       h(DragBoard, {
         puzzle,
         letters: emptyGrid(puzzle),
@@ -116,10 +119,23 @@ describe('ui smoke', () => {
 
   it('supports an on-dark eyebrow tone', () => {
     const markup = renderToString(
-      h(Eyebrow, { onDark: true, children: 'WordRush' })
+      h(Eyebrow, { tone: 'dark', children: 'WordRush' })
     );
     expect(markup).toContain('text-brand-soft');
     expect(markup).not.toContain('text-brand-text');
+  });
+
+  it('gives each difficulty its own labeled post banner', () => {
+    const banners = DIFFICULTIES.map((difficulty) =>
+      renderToString(h(SplashBanner, { difficulty, onPlay: noop }))
+    );
+
+    expect(banners[0]).toContain('WordRush · Easy');
+    expect(banners[0]).toContain('bg-emerald-900');
+    expect(banners[1]).toContain('WordRush · Medium');
+    expect(banners[1]).toContain('bg-blue-900');
+    expect(banners[2]).toContain('WordRush · Hard');
+    expect(banners[2]).toContain('bg-red-900');
   });
 
   it('keeps board and rack tile classes identical for dragging', () => {

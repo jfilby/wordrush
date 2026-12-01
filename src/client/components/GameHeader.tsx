@@ -1,5 +1,6 @@
 import type { Difficulty } from '../../shared/difficulty';
 import { DIFFICULTIES, DIFFICULTY_LABELS } from '../../shared/difficulty';
+import { difficultyBadgeStyles } from '../lib/difficulty';
 import { BrandMark, Button } from './ui';
 
 type Props = {
@@ -16,18 +17,6 @@ type Props = {
   soundEnabled: boolean;
   onToggleSound: () => void;
   onOpenLeaderboard: () => void;
-};
-
-const difficultyStyles: Record<Difficulty, string> = {
-  easy:
-    'bg-emerald-50 text-emerald-700 ring-emerald-200 ' +
-    'dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-900',
-  medium:
-    'bg-amber-50 text-amber-700 ring-amber-200 ' +
-    'dark:bg-amber-950 dark:text-amber-300 dark:ring-amber-900',
-  hard:
-    'bg-rose-50 text-rose-700 ring-rose-200 ' +
-    'dark:bg-rose-950 dark:text-rose-300 dark:ring-rose-900',
 };
 
 const RestartIcon = () => (
@@ -167,7 +156,7 @@ export const GameHeader = ({
                 'transition-colors disabled:cursor-not-allowed ' +
                 'disabled:opacity-50 ' +
                 (active
-                  ? `${difficultyStyles[level]} ring-1 ring-inset`
+                  ? `${difficultyBadgeStyles[level]} ring-1 ring-inset`
                   : 'text-neutral-500 hover:bg-white hover:text-neutral-900 ' +
                     'dark:text-neutral-400 dark:hover:bg-neutral-800 ' +
                     'dark:hover:text-neutral-50')

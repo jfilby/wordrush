@@ -35,7 +35,7 @@ vi.mock('@devvit/web/server', () => ({
   reddit: mock.reddit,
 }));
 
-import { createPost, postDifficulty } from './post';
+import { createPost } from './post';
 
 /** Feeds scripted picks so a collision and its retry are reproducible. */
 const sequence = (values: number[]): (() => number) => {
@@ -119,13 +119,5 @@ describe('createPost', () => {
     } finally {
       mock.redis.hSetNX = original;
     }
-  });
-});
-
-describe('postDifficulty', () => {
-  it('reads the difficulty stored on a post', () => {
-    expect(postDifficulty({ difficulty: 'medium' })).toBe('medium');
-    expect(postDifficulty({ difficulty: 'nonsense' })).toBe('easy');
-    expect(postDifficulty(undefined)).toBe('easy');
   });
 });

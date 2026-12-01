@@ -35,14 +35,15 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
   and active states, no hover effect while disabled.
 - `BrandMark` — compact crossword-grid logo used across all entrypoints.
 - `Card` — bordered, elevated surface section.
-- `Eyebrow` — small uppercase brand label.
+- `Eyebrow` — small uppercase brand label in `brand`, `dark` or `light`
+  tones.
 - `SectionTitle` — small uppercase neutral heading.
 - `Alert` — `success` / `error` banner with the correct ARIA role.
 
 ## Components
 
-- `GameHeader.tsx` — brand mark, puzzle metadata, Easy/Medium/Hard switcher,
-  and restart control.
+- `GameHeader.tsx` — brand mark, puzzle metadata, Easy/Medium/Hard switcher
+  (green, blue and red), and restart control.
 - `RacePanel.tsx` — navy scoreboard with both players, elapsed time, turn,
   lead status and a live turn indicator for AI or human opponents.
 - `Matchmaking.tsx` — AI/human mode switch, waiting screen with live wait time,
@@ -66,14 +67,16 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
   letters target their final rack slots, and reduced-motion preferences
   suppress SVG flyers. Swap mode turns rack tiles into accessible toggle
   buttons and pauses dragging.
-- `splash.tsx` — compact navy hero with the brand mark and primary button.
-  Kept light for the inline feed view.
+- `splash.tsx` — compact inline hero with the brand mark and primary button.
+  The banner is tinted by the post's stored difficulty: green for Easy, blue
+  for Medium and red for Hard. The difficulty is also named in the eyebrow so
+  color is never the only signal. Kept light for the inline feed view.
 
 ## Regression tests
 
 - `smoke.test.ts` renders every shared primitive and component, and guards
   tile classes (including blocked cells in dark mode), reclaimed-letter
-  destinations, and the on-dark eyebrow.
+  destinations, eyebrow tones, and per-difficulty post banners.
 - `useScrollToTop.test.ts` checks that finishing a game scrolls up once, with
   reduced-motion and already-finished games handled.
 - `DragBoard.test.ts` verifies reduced-motion behavior for SVG flyers.

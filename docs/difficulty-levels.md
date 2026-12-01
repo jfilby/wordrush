@@ -66,5 +66,10 @@ is claimed in Redis and gets a short code if it is taken. The title is
 `WordRush — <name> (<Difficulty>)`, where the suffix identifies the default
 level. The app-install trigger creates an easy post with a generated name.
 
+The inline post banner reads `postData.difficulty` on the client and tints
+itself green, blue or red for Easy, Medium and Hard. Older posts without a
+stored difficulty fall back to Easy, matching the game request. The banner
+also names the difficulty, so color is an accent rather than the only label.
+
 `DragBoard` computes its SVG geometry from `puzzle.size` so all three sizes
 share one component. New posts use a compact custom height of 96px.

@@ -20,7 +20,7 @@ import {
 } from '../../shared/crossword';
 import { utcDate } from '../../shared/dailyGame';
 import type { Difficulty } from '../../shared/difficulty';
-import { isDifficulty } from '../../shared/difficulty';
+import { isDifficulty, postDifficulty } from '../../shared/difficulty';
 import {
   endTurn,
   type TurnResult,
@@ -32,7 +32,6 @@ import {
   submitAttempt,
 } from '../core/game';
 import { isMatchMember, readMatch } from '../core/match';
-import { postDifficulty } from '../core/post';
 import { flagRecovery, loadDailyGame } from '../services/dailyGames/storage';
 import {
   aiDailyRank,

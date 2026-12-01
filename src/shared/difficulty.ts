@@ -20,3 +20,12 @@ export const DEFAULT_DIFFICULTY: Difficulty = 'easy';
 
 export const isDifficulty = (value: unknown): value is Difficulty =>
   DIFFICULTIES.some((item) => item === value);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** The difficulty stored on a post; older posts default to easy. */
+export const postDifficulty = (data: unknown): Difficulty => {
+  const raw = isRecord(data) ? data.difficulty : undefined;
+  return isDifficulty(raw) ? raw : DEFAULT_DIFFICULTY;
+};
