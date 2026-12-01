@@ -83,6 +83,15 @@ const mountApp = async (): Promise<void> => {
   });
 };
 
+// Flushes timers until the condition holds, so slow CI runs don't flake.
+const flushUntil = async (condition: () => boolean): Promise<void> => {
+  for (let attempt = 0; attempt < 25 && !condition(); attempt += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+};
+
 describe('App', () => {
   afterEach(() => {
     if (root) {
@@ -175,8 +184,11 @@ describe('App', () => {
     if (!trigger) throw new Error('leaderboard trigger missing');
     await act(async () => {
       trigger.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    await flushUntil(() => fetchMock.mock.calls.length > 0);
+    await flushUntil(
+      () => document.body.textContent?.includes('u/alice') ?? false
+    );
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/leaderboard?category=ai&period=daily&difficulty=easy'
