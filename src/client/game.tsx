@@ -33,8 +33,15 @@ export const App = () => {
   const game = useGame();
   const judging = game.judging;
   const showResult = game.completion !== null && judging === null;
-  const tied = game.score === game.opponent.score;
-  const playerWon = game.score > game.opponent.score;
+  const officialOutcome = game.completion?.outcome;
+  const tied =
+    officialOutcome !== undefined
+      ? officialOutcome === 'draw'
+      : game.score === game.opponent.score;
+  const playerWon =
+    officialOutcome !== undefined
+      ? officialOutcome === 'win'
+      : game.score > game.opponent.score;
   const resultTone = tied ? 'tie' : playerWon ? 'win' : 'lose';
   const resultText = tied ? 'It’s a tie!' : playerWon ? 'You win!' : 'You lose';
   const gameId =
@@ -453,8 +460,10 @@ export const App = () => {
               ` · rank #${game.completion.rank}`}
             {game.completion.outcome !== undefined &&
               ` · leaderboard ${game.completion.outcome}`}
-            {game.completion.benchmark !== undefined &&
-              ` · AI target ${game.completion.benchmark}`}
+            {game.completion.score !== undefined &&
+              ` · you ${game.completion.score}`}
+            {game.completion.opponentScore !== undefined &&
+              ` · target ${game.completion.opponentScore}`}
           </Alert>
         )}
 

@@ -105,12 +105,13 @@ export type RecordAiResultParams = {
   completedAt: number;
   elapsedMs: number;
   score: number;
-  benchmark: number;
+  opponentScore: number;
 };
 
 /**
  * Writes one immutable daily AI result. The result key is the idempotency
- * gate; only wins are added to the daily board.
+ * gate; only wins are added to the daily board. The AI opponent score is the
+ * final score from this player's race, so the board agrees with the game.
  */
 export const recordAiResult = async (
   params: RecordAiResultParams
@@ -124,20 +125,20 @@ export const recordAiResult = async (
     completedAt,
     elapsedMs,
     score,
-    benchmark,
+    opponentScore,
   } = params;
-  if (!Number.isFinite(benchmark) || benchmark < 0) return null;
+  if (!Number.isFinite(opponentScore) || opponentScore < 0) return null;
   if (!Number.isFinite(completedAt) || completedAt < 0) return null;
   if (!Number.isFinite(elapsedMs) || elapsedMs < 1) return null;
   if (!Number.isFinite(score)) return null;
 
   const finalScore = Math.floor(score);
   if (finalScore <= 0) return null;
-  const finalBenchmark = Math.floor(benchmark);
+  const finalOpponentScore = Math.floor(opponentScore);
   const outcome =
-    finalScore > finalBenchmark
+    finalScore > finalOpponentScore
       ? 'win'
-      : finalScore === finalBenchmark
+      : finalScore === finalOpponentScore
         ? 'draw'
         : 'loss';
   const result: AiLeaderboardResult = {
@@ -149,7 +150,7 @@ export const recordAiResult = async (
     completedAt: Math.floor(completedAt),
     elapsedMs: Math.floor(elapsedMs),
     score: finalScore,
-    opponentScore: finalBenchmark,
+    opponentScore: finalOpponentScore,
     outcome,
   };
   const key = aiResultKey(date, difficulty, userId);

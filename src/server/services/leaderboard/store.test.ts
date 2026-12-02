@@ -196,7 +196,7 @@ const win = (
     completedAt: 10_000 + elapsedMs,
     elapsedMs,
     score,
-    benchmark: 5,
+    opponentScore: 5,
   });
 
 describe('leaderboard store', () => {
@@ -246,7 +246,7 @@ describe('leaderboard store', () => {
       completedAt: 20_000,
       elapsedMs: 4_000,
       score: 5,
-      benchmark: 5,
+      opponentScore: 5,
     });
     const loss = await recordAiResult({
       store,
@@ -257,7 +257,7 @@ describe('leaderboard store', () => {
       completedAt: 30_000,
       elapsedMs: 3_000,
       score: 4,
-      benchmark: 5,
+      opponentScore: 5,
     });
 
     expect(first?.outcome).toBe('win');

@@ -126,9 +126,10 @@ the date-only key is extended with a difficulty suffix:
 remove failed-generation metadata that never entered the ready-only
 `games:upcoming` index.
 
-A complete `DailyGame` also stores `aiBenchmark`, the immutable score used by
-`docs/leaderboard.md`. It is validated and written in the same publish
-transaction as the crossword.
+A complete `DailyGame` also stores `aiBenchmark`, a deterministic solo-play
+score. It is validated and written in the same publish transaction as the
+crossword, but it no longer gates AI leaderboard results; see
+`docs/leaderboard.md`.
 
 ## Publication and status transitions
 

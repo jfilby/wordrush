@@ -497,6 +497,26 @@ describe('App', () => {
     expect(labels).not.toContain('Swap');
   });
 
+  it('shows the official result over the live race score', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    gameState.completion = {
+      elapsedMs: 5000,
+      rank: null,
+      outcome: 'loss',
+      score: 38,
+      opponentScore: 41,
+    };
+    gameState.score = 38;
+    gameState.opponent.score = 30;
+    await mountApp();
+
+    const result = document.querySelector('[aria-label="Game result"]');
+    expect(result?.textContent).toBe('You lose');
+    expect(document.body.textContent).toContain(
+      'leaderboard loss · you 38 · target 41'
+    );
+  });
+
   it('shows a blue loss result without an award', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     gameState.completion = { elapsedMs: 5000, rank: 2 };

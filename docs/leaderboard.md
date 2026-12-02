@@ -38,9 +38,10 @@ Human is hidden until Phase 3.
   leaderboard launch and only loses results when a variant is force-replaced.
 - Human vs AI ranks **wins**. Daily is a speed board ordered by completion
   time; Weekly and All-time rank by wins, then best time, then current streak.
-  Only a win over the AI benchmark enters a win board.
-- The AI benchmark is immutable for a published date and difficulty. It is not
-  the live AI score, which changes as players take turns.
+  Only a win over the player's live AI opponent enters a win board.
+- The official AI opponent is the AI on that player's board. The server reads
+  its final score from the stored AI attempt, so the leaderboard outcome always
+  matches the race result on screen.
 - In Human vs AI, a player gets one result per daily game, meaning per UTC
   date and difficulty. The first completed attempt is final.
 - The leaderboard clock starts when the attempt is created, not when the
@@ -124,8 +125,8 @@ is ranked outside the visible rows; it is not repeated when already visible.
   `Human vs Human rankings open when enough players are matchmaking.`
 - **Error** - keep the last valid rows, show an error alert, and offer Retry.
 - **No result** - an AI player who is not ranked sees their own outcome below
-  the board, with their time and the AI benchmark: draw, loss, or not finished.
-  This row is informational and is never ranked.
+  the board, with their score, time, and the AI's final score: draw, loss, or
+  not finished. This row is informational and is never ranked.
 
 ### Accessibility
 
@@ -159,9 +160,10 @@ board.
 - The server calculates the score as `correct cells owned - wrong letters
   reclaimed + completed entry lengths owned`. Overlapping cells can count for
   both an across and a down entry. The client's score is never trusted.
-- The AI outcome compares the player's score with the immutable benchmark for
-  the date and difficulty, not with the live AI score. The benchmark is
-  generated and published with the daily game.
+- The AI outcome compares the player's score with the final score of the AI on
+  that player's board. Completion reads the AI score from the stored AI attempt;
+  the client never supplies it. The comparison is the same race the player sees
+  on screen.
 - An AI result requires a completed solve. A Human vs Human result requires a
   completed match, not a personal solve. An in-progress or incorrect AI
   attempt never creates a result. A discarded attempt does not stop a later
@@ -179,8 +181,8 @@ board.
   the replacement publishes. It deletes the old AI result and first-open keys,
   removes their daily index members, and, from Phase 2, recomputes the
   affected weekly and all-time stats. The new puzzle starts with a fresh AI
-  clock and a new benchmark. Completed Human vs Human matches stay rated
-  because they were valid matches when they finished.
+  clock and a fresh race. Completed Human vs Human matches stay rated because
+  they were valid matches when they finished.
 - Force-replacement is limited to the retained game window, today minus 13
   through today plus 3, matching `docs/daily-game-generation.md`. Result
   records are kept for the life of the leaderboard, so a replacement can
@@ -193,41 +195,31 @@ The result qualifies when all of these are true:
 - The mode is the AI game, not a human match.
 - This is the player's first completion for the date and difficulty.
 - The player's server-calculated score is greater than zero.
-- The player's score is greater than the immutable AI benchmark for the date
-  and difficulty.
+- The player's score is greater than the AI's final score on the same board.
 
-Outcome is `win`, `draw`, or `loss`. The overlay shows a draw as a tie. Only
-`win` enters a win board. A draw or loss is still stored because it can break a
-streak. Because there is one result per date and difficulty, an AI win is a
-day won, not a match won. The live AI score is the race opponent on screen but
-does not decide the official result. The AI is never a leaderboard row and
-never receives a win, loss, streak, or time. The result screen labels the
-stored benchmark as the ranking target, separate from the live AI score. The
-benchmark is not sent to the client before completion; it is revealed with the
-result.
+Outcome is `win`, `draw`, or `loss`. Equal scores are a draw. The overlay shows
+a draw as a tie. Only `win` enters a win board. A draw or loss is still stored
+because it can break a streak. Because there is one result per date and
+difficulty, an AI win is a day won, not a match won. The AI is never a
+leaderboard row and never receives a win, loss, streak, or time.
 
-#### AI benchmark
+The result screen and the leaderboard use the same official outcome. A visible
+race win always enters the win board. A race draw or loss is stored and shown
+below the board with the player's score, time, and the AI's final score.
 
-`aiBenchmark` is a property of the published variant, not of any player's
-session. It is identical for every player on that date and difficulty.
+Results recorded before this rule was introduced keep their stored outcome.
+They are immutable like every other result. A force-replacement of that
+variant voids them and lets players replay the new race.
 
-The generator computes it with a deterministic solo playout: starting from the
-published empty board, it applies the same AI policy with a fixed reference
-player id until the board is solved, then stores the AI's final score. The
-playout is a pure function of the crossword, difficulty, AI policy version,
-and rule version. The publish transaction writes it once. Live turns never
-change it, and reading a board never recomputes it.
+#### Stored AI benchmark
 
-The benchmark may be a tuned fraction of the solo score; the fraction is part
-of the generation version, so it is fixed for a variant. The current constant
-is `0.75`. Re-generating a variant computes a new benchmark with the new seed.
-Playtesting sets the fraction; the invariant is that every player sees the
-same stored value. If the policy cannot solve the puzzle, generation fails and
-retries; a variant is never published without a completed benchmark.
+`aiBenchmark` remains a property of the published variant. The generator still
+computes it with a deterministic solo playout and the publish transaction
+stores it, but it no longer gates AI results. It is retained as variant
+metadata for diagnostics and future use.
 
-A variant published before this field existed has no benchmark and does not
-write AI results. It stays playable until retention removes it. New variants
-always include the benchmark.
+The benchmark is not sent to the client in an in-progress game response. It is
+not part of the official outcome and does not appear as the ranking target.
 
 ### Human vs Human (Phase 3)
 
@@ -478,10 +470,11 @@ type LeaderboardResult = {
 
 `userId` is retained for identity and ordering but is never sent to another
 player. `username` is a display snapshot; Reddit usernames are stable. For AI,
-`opponentScore` is the immutable benchmark. For Human vs Human, it is the
-opponent's final score and `matchId` is required. H2H records also store
-`ratingBefore` and `ratingAfter`, so a retry can finish a partial write without
-recomputing either rating.
+`opponentScore` is the final score of that player's AI opponent. Results
+recorded before the live-race rule store the old benchmark value instead.
+For Human vs Human, `opponentScore` is the opponent's final score and `matchId`
+is required. H2H records also store `ratingBefore` and `ratingAfter`, so a
+retry can finish a partial write without recomputing either rating.
 
 ### Redis keys
 
@@ -524,7 +517,7 @@ record as the idempotency gate:
 2. Read them. An existing AI result is returned and nothing is written. An
    existing H2H player record is never rated again; a missing record and the
    marker are completed.
-3. Validate the attempt, score, benchmark, time, and key types. Nothing is
+3. Validate the attempt, score, opponent score, time, and key types. Nothing is
    queued before this passes.
 4. `MULTI`, queue the immutable result, the aggregate updates, and the index
    updates, then `EXEC`.
@@ -679,10 +672,14 @@ until the next eligible variant.
 - AI and H2H rows never share a response, rank, or aggregate.
 - `viewerResult` reports a loss, draw, or unfinished attempt without adding a
   ranked row.
-- The AI benchmark is identical for every player on a date and difficulty and
-  does not change when live turns change the AI score.
-- A variant without a benchmark writes no AI result.
-- The benchmark is not present in the in-progress game response.
+- A race win always enters the daily win board, even when the stored benchmark
+  is higher than the player's score.
+- A race loss or draw stays off the win board and records the AI's final score
+  as the opponent score.
+- The result screen uses the stored official outcome, so it cannot say win
+  while the leaderboard says loss.
+- The AI benchmark remains stored on the variant but does not gate results and
+  is not present in the in-progress game response.
 - Ordering matches the full chain when the primary key ties, including the
   final `userId`.
 - A provisional player has no All-time rank until the fifth completed match.

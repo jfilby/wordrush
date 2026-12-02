@@ -415,7 +415,8 @@ const puzzles: Record<Difficulty, Crossword> = {
 const makeDailyGame = (
   date: string,
   difficulty: Difficulty,
-  crossword: Crossword = puzzles[difficulty]
+  crossword: Crossword = puzzles[difficulty],
+  aiBenchmark = 0
 ): DailyGame => ({
   id: dailyGameId(date, difficulty),
   date,
@@ -425,15 +426,16 @@ const makeDailyGame = (
   crossword,
   solution: [...crossword.solution],
   generatedAt: Date.parse(`${date}T00:00:00Z`),
-  aiBenchmark: 0,
+  aiBenchmark,
 });
 
 const seedDailyGame = async (
   date: string,
   difficulty: Difficulty,
-  crossword?: Crossword
+  crossword?: Crossword,
+  aiBenchmark = 0
 ): Promise<void> => {
-  const game = makeDailyGame(date, difficulty, crossword);
+  const game = makeDailyGame(date, difficulty, crossword, aiBenchmark);
   await mock.redis.set(dailyGameKey(date, difficulty), JSON.stringify(game));
 };
 
@@ -500,6 +502,14 @@ const completeBoard = (userId: string): void => {
   const key = easyUserKey(userId, 'board');
   const hash = mock.hashes.get(key) ?? new Map<string, string>();
   hash.set('letters', JSON.stringify(puzzle.solution));
+  mock.hashes.set(key, hash);
+};
+
+/** Fixes the AI's stored score so a test can decide the race outcome. */
+const setAiScore = (score: number, userId = 'u1'): void => {
+  const key = easyUserKey(userId, 'attempt:wordrush-ai');
+  const hash = mock.hashes.get(key) ?? new Map<string, string>();
+  hash.set('score', String(score));
   mock.hashes.set(key, hash);
 };
 
@@ -1749,6 +1759,7 @@ describe('game API', () => {
       letters: setChar(game.letters, cell, tile.letter),
       rack: [],
     });
+    setAiScore(0);
     completeBoard('u1');
     const first = await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
@@ -1769,6 +1780,7 @@ describe('game API', () => {
       letters: setChar(restarted.letters, cell, secondTile.letter),
       rack: [],
     });
+    setAiScore(0);
     completeBoard('u1');
     const second = await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
@@ -1880,6 +1892,7 @@ describe('game API', () => {
       letters: setChar(aliceGame.letters, aliceCell, aliceTile.letter),
       rack: [],
     });
+    setAiScore(0);
     completeBoard('u1');
 
     const alice = await postJson<SubmitResponse>('/game/submit', {
@@ -1907,6 +1920,7 @@ describe('game API', () => {
       letters: setChar(bobGame.letters, bobCell, bobTile.letter),
       rack: [],
     });
+    setAiScore(0, 'u2');
     completeBoard('u2');
 
     const bob = await postJson<SubmitResponse>('/game/submit', {
@@ -1937,6 +1951,7 @@ describe('game API', () => {
     vi.advanceTimersByTime(4000);
     const moved = moveWith(game.letters);
     await postJson<EndTurnResponse>('/game/turn', moved);
+    setAiScore(0);
     completeBoard('u1');
     await postJson<SubmitResponse>('/game/submit', {
       letters: puzzle.solution,
@@ -1977,6 +1992,95 @@ describe('game API', () => {
         key.startsWith('lb:h2h:match:')
       )
     ).toBe(false);
+  });
+
+  it('qualifies a race win even below a higher stored benchmark', async () => {
+    vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+    await seedDailyGame(TEST_DATE, 'easy', puzzle, 1_000);
+
+    const game = await getGame();
+    vi.advanceTimersByTime(4000);
+    const cell = puzzle.cells.find((item) => !item.block);
+    if (!cell) throw new Error('puzzle too small');
+    const [tile] = makeTiles([answerAt(cell)], 'race');
+    if (!tile) throw new Error('tile missing');
+    issueRack('u1', [tile]);
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(game.letters, cell, tile.letter),
+      rack: [],
+    });
+    setAiScore(0);
+    completeBoard('u1');
+
+    const submitted = await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+    expect(submitted).toMatchObject({
+      type: 'solved',
+      outcome: 'win',
+      score: 1,
+      opponentScore: 0,
+      rank: 1,
+    });
+
+    const response = await api.request(
+      '/leaderboard?category=ai&period=daily&difficulty=easy'
+    );
+    const body: unknown = await response.json();
+    if (!isGlobalLeaderboardResponse(body)) {
+      throw new Error('Invalid leaderboard response');
+    }
+    expect(body.rows).toHaveLength(1);
+    expect(body.viewerResult).toMatchObject({
+      outcome: 'win',
+      score: 1,
+      opponentScore: 0,
+      rank: 1,
+    });
+  });
+
+  it('records a race loss when the live AI finishes ahead', async () => {
+    vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+
+    const game = await getGame();
+    vi.advanceTimersByTime(4000);
+    const cell = puzzle.cells.find((item) => !item.block);
+    if (!cell) throw new Error('puzzle too small');
+    const [tile] = makeTiles([answerAt(cell)], 'race-loss');
+    if (!tile) throw new Error('tile missing');
+    issueRack('u1', [tile]);
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(game.letters, cell, tile.letter),
+      rack: [],
+    });
+    setAiScore(3);
+    completeBoard('u1');
+
+    const submitted = await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+    expect(submitted).toMatchObject({
+      type: 'solved',
+      outcome: 'loss',
+      score: 1,
+      opponentScore: 3,
+      rank: null,
+    });
+
+    const response = await api.request(
+      '/leaderboard?category=ai&period=daily&difficulty=easy'
+    );
+    const body: unknown = await response.json();
+    if (!isGlobalLeaderboardResponse(body)) {
+      throw new Error('Invalid leaderboard response');
+    }
+    expect(body.rows).toEqual([]);
+    expect(body.viewerResult).toMatchObject({
+      outcome: 'loss',
+      score: 1,
+      opponentScore: 3,
+      rank: null,
+    });
   });
 
   it('serves the current tournament and validates the week', async () => {

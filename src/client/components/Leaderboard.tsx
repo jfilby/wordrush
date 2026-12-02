@@ -34,7 +34,7 @@ export const Leaderboard = ({ onOpen }: Props) => (
       }
     >
       Compare your solve with players on every WordRush post. Only a win
-      against the AI target reaches the board.
+      against the AI reaches the board.
     </p>
     <Button
       variant="secondary"

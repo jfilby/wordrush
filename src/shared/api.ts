@@ -13,7 +13,8 @@ export type CompletionView = {
   elapsedMs: number;
   rank: number | null;
   outcome?: AiOutcome;
-  benchmark?: number;
+  /** Final score of the race opponent for an official AI result. */
+  opponentScore?: number;
   score?: number;
 };
 
@@ -204,7 +205,7 @@ export type SubmitResponse =
       rank: number | null;
       leaderboard: LeaderboardRow[];
       outcome?: AiOutcome;
-      benchmark?: number;
+      opponentScore?: number;
       score?: number;
     }
   | {

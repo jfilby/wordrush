@@ -920,9 +920,9 @@ export const useGame = () => {
             ...(data.outcome === undefined
               ? {}
               : { outcome: data.outcome }),
-            ...(data.benchmark === undefined
+            ...(data.opponentScore === undefined
               ? {}
-              : { benchmark: data.benchmark }),
+              : { opponentScore: data.opponentScore }),
             ...(data.score === undefined ? {} : { score: data.score }),
           },
           leaderboard: data.leaderboard,

@@ -1655,7 +1655,6 @@ const recordSolve = async (params: {
   puzzle: Crossword;
   letters: LetterGrid;
   matchId?: string;
-  benchmark?: number;
 }): Promise<SubmitResult> => {
   const { date, difficulty, userId, username, puzzle, letters } = params;
   const matchId = params.matchId;
@@ -1755,20 +1754,20 @@ const recordSolve = async (params: {
     }
   }
 
-  const leaderboardResult =
-    params.benchmark === undefined
-      ? null
-      : await recordAiResult({
-          store: redis,
-          date,
-          difficulty,
-          userId,
-          username,
-          completedAt: completedAt ?? Date.now(),
-          elapsedMs,
-          score,
-          benchmark: params.benchmark,
-        });
+  const leaderboardResult = await recordAiResult({
+    store: redis,
+    date,
+    difficulty,
+    userId,
+    username,
+    completedAt: completedAt ?? Date.now(),
+    elapsedMs,
+    score,
+    // The race opponent is the AI's final score on this player's board.
+    opponentScore: scoreNumber(
+      (await redis.hGetAll(aiAttemptKey(date, difficulty, userId))).score
+    ),
+  });
 
   const rank =
     leaderboardResult === null

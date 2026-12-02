@@ -129,21 +129,6 @@ const dailyPuzzle = async (
 ): Promise<Crossword | null> =>
   (await dailyGame(date, difficulty))?.crossword ?? null;
 
-const dailyBenchmark = async (
-  date: string,
-  difficulty: Difficulty
-): Promise<number | undefined> => {
-  try {
-    return (await loadDailyGame(redis, date, difficulty))?.aiBenchmark;
-  } catch (error) {
-    console.error(
-      `Daily benchmark load failed for ${date}:${difficulty}`,
-      error
-    );
-    return undefined;
-  }
-};
-
 const gameUnavailable = async (
   c: Context,
   date: string,
@@ -277,7 +262,7 @@ const gamePayload = async (
               ? {}
               : {
                   outcome: result.outcome,
-                  benchmark: result.opponentScore,
+                  opponentScore: result.opponentScore,
                   score: result.score,
                 }),
           },
@@ -829,7 +814,6 @@ api.post('/game/submit', async (c) => {
         400
       );
     }
-    const benchmark = await dailyBenchmark(date, difficulty);
     const result = await submitAttempt({
       date,
       difficulty,
@@ -838,7 +822,6 @@ api.post('/game/submit', async (c) => {
       puzzle,
       letters,
       matchId,
-      benchmark,
     });
     if (!result.correct) {
       return c.json<SubmitResponse>({
@@ -856,7 +839,7 @@ api.post('/game/submit', async (c) => {
         ? {}
         : {
             outcome: leaderboardResult.outcome,
-            benchmark: leaderboardResult.opponentScore,
+            opponentScore: leaderboardResult.opponentScore,
             score: leaderboardResult.score,
           }),
     });

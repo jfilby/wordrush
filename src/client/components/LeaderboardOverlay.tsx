@@ -105,13 +105,14 @@ const outcomeCopy = (viewer: ViewerResult): string => {
       : viewer.outcome === 'draw'
         ? 'Draw'
         : 'Loss';
+  const score = viewer.score === null ? '' : ` · you ${viewer.score}`;
   const time =
     viewer.elapsedMs === null ? '' : ` · ${formatTime(viewer.elapsedMs)}`;
   const target =
     viewer.opponentScore === null
       ? ''
       : ` · target ${viewer.opponentScore}`;
-  return `${label}${time}${target}`;
+  return `${label}${score}${time}${target}`;
 };
 
 /** Global Human vs AI leaderboard overlay. */
