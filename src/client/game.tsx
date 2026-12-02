@@ -287,8 +287,14 @@ export const App = () => {
   const puzzle = game.puzzle;
   const letters = judging?.letters ?? game.letters;
   const rack = judging?.rack ?? game.rack;
-  const score = judging?.score ?? game.score;
-  const opponentScore = judging?.opponentScore ?? game.opponent.score;
+  const showingOfficial =
+    showResult && game.completion?.outcome !== undefined;
+  const score = showingOfficial
+    ? (game.completion?.score ?? game.score)
+    : (judging?.score ?? game.score);
+  const opponentScore = showingOfficial
+    ? (game.completion?.opponentScore ?? game.opponent.score)
+    : (judging?.opponentScore ?? game.opponent.score);
   const waitingForOpponent =
     game.mode === 'human' &&
     game.match?.status === 'active' &&
@@ -407,7 +413,9 @@ export const App = () => {
         )}
 
         <RacePanel
-          opponentName={game.opponent.username}
+          opponentName={
+            showingOfficial ? 'AI target' : game.opponent.username
+          }
           opponentKind={game.mode === 'human' ? 'human' : 'ai'}
           score={score}
           opponentScore={opponentScore}
@@ -455,15 +463,20 @@ export const App = () => {
 
         {!judging && game.completion && (
           <Alert tone="success">
-            Solved in {formatTime(game.completion.elapsedMs)}
-            {game.completion.rank !== null &&
-              ` · rank #${game.completion.rank}`}
-            {game.completion.outcome !== undefined &&
-              ` · leaderboard ${game.completion.outcome}`}
-            {game.completion.score !== undefined &&
-              ` · you ${game.completion.score}`}
-            {game.completion.opponentScore !== undefined &&
-              ` · target ${game.completion.opponentScore}`}
+            <span className="block">
+              Solved in {formatTime(game.completion.elapsedMs)}
+              {game.completion.rank !== null &&
+                ` · rank #${game.completion.rank}`}
+              {game.completion.outcome !== undefined &&
+                ` · leaderboard ${game.completion.outcome}`}
+              {game.completion.score !== undefined &&
+                ` · you ${game.completion.score}`}
+              {game.completion.opponentScore !== undefined &&
+                ` · target ${game.completion.opponentScore}`}
+            </span>
+            <span className="mt-1 block text-xs font-normal opacity-80">
+              Only your first completed game per difficulty each day counts.
+            </span>
           </Alert>
         )}
 

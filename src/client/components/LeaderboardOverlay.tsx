@@ -453,6 +453,9 @@ export const LeaderboardOverlay = ({
                 }
               >
                 Your result: {outcomeCopy(viewerResult)}
+                <span className="mt-1 block text-[11px] font-normal">
+                  Only your first completed game per difficulty each day counts.
+                </span>
               </p>
             )}
         </div>

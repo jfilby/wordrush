@@ -207,6 +207,10 @@ The result screen and the leaderboard use the same official outcome. A visible
 race win always enters the win board. A race draw or loss is stored and shown
 below the board with the player's score, time, and the AI's final score.
 
+Once a result exists, the result screen shows the stored official score and
+opponent score. Restarting and replaying cannot replace them, even when the
+practice race scores higher.
+
 Results recorded before this rule was introduced keep their stored outcome.
 They are immutable like every other result. A force-replacement of that
 variant voids them and lets players replay the new race.

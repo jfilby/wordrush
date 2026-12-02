@@ -515,6 +515,16 @@ describe('App', () => {
     expect(document.body.textContent).toContain(
       'leaderboard loss · you 38 · target 41'
     );
+    expect(
+      document.querySelector('[aria-label="Your score: 38 points"]')
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[aria-label="AI target score: 41 points"]')
+    ).not.toBeNull();
+    expect(document.body.textContent).toContain('AI target leads by 3');
+    expect(document.body.textContent).toContain(
+      'Only your first completed game per difficulty each day counts.'
+    );
   });
 
   it('shows a blue loss result without an award', async () => {
