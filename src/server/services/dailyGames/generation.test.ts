@@ -585,10 +585,8 @@ describe('generateDailyGame', () => {
   it('retries a forced replacement when the old game remains', async () => {
     const redis = createMemoryRedis(NOW);
     const oldGame = makeGame(TARGET, { seed: gameSeed(TARGET), letter: 'A' });
-    redis.write(
-      dailyGameKey(TARGET.date, TARGET.difficulty),
-      JSON.stringify(oldGame)
-    );
+    const gameKey = dailyGameKey(TARGET.date, TARGET.difficulty);
+    redis.write(gameKey, JSON.stringify(oldGame));
     let attempts = 0;
 
     const outcome = await generateDailyGame({
@@ -601,10 +599,7 @@ describe('generateDailyGame', () => {
         if (attempts === 1) {
           redis.setBeforeExec(async () => {
             redis.clearBeforeExec();
-            await redis.store.zAdd(UPCOMING_KEY, {
-              member: `concurrent:${seed}`,
-              score: NOW,
-            });
+            redis.write(gameKey, JSON.stringify(oldGame));
           });
         }
         return makeGame(TARGET, { seed, letter: 'B' });
@@ -685,18 +680,20 @@ describe('generateDailyGame', () => {
 
   it('retries a publication WATCH conflict with a fresh seed', async () => {
     const redis = createMemoryRedis(NOW);
+    const gameKey = dailyGameKey(TARGET.date, TARGET.difficulty);
+    let attempts = 0;
     const outcome = await generateDailyGame({
       store: redis.store,
       target: TARGET,
       now: () => NOW,
       generate: async (_date, seed) => {
-        redis.setBeforeExec(async () => {
-          redis.clearBeforeExec();
-          await redis.store.zAdd(UPCOMING_KEY, {
-            member: 'concurrent:easy',
-            score: NOW,
+        attempts += 1;
+        if (attempts === 1) {
+          redis.setBeforeExec(async () => {
+            redis.clearBeforeExec();
+            await redis.store.set(gameKey, 'concurrent-writer');
           });
-        });
+        }
         return makeGame(TARGET, { seed });
       },
     });
@@ -721,16 +718,14 @@ describe('generateDailyGame', () => {
 
   it('fails after three publication conflicts', async () => {
     const redis = createMemoryRedis(NOW);
+    const gameKey = dailyGameKey(TARGET.date, TARGET.difficulty);
     const outcome = await generateDailyGame({
       store: redis.store,
       target: TARGET,
       now: () => NOW,
       generate: async (_date, seed) => {
         redis.setBeforeExec(async () => {
-          await redis.store.zAdd(UPCOMING_KEY, {
-            member: `concurrent:${seed}`,
-            score: NOW,
-          });
+          await redis.store.set(gameKey, `concurrent:${seed}`);
         });
         return makeGame(TARGET, { seed });
       },

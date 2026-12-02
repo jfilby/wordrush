@@ -55,6 +55,11 @@ import {
   type MatchPlayer,
   type StoredMatch,
 } from './match';
+import {
+  queueCompletedMatch,
+  settleTournamentMatch,
+  type CompletedMatch,
+} from '../services/tournament/store';
 
 const PREFIX = 'games:state';
 const LEADERBOARD_SIZE = 10;
@@ -1376,6 +1381,43 @@ const judgeTurn = async (params: {
       status: solved ? 'completed' : 'active',
       revision: humanMatch.revision + 1,
     };
+    const opponentElapsedMs = solved
+      ? Math.max(
+          1,
+          completedAt -
+            (positiveNumber(opponentStored.startedAt) ?? completedAt)
+        )
+      : null;
+    const completedPlayer = (player: MatchPlayer) =>
+      player.userId === userId
+        ? {
+            userId,
+            username: player.username,
+            score: human.score,
+            elapsedMs,
+          }
+        : {
+            userId: player.userId,
+            username: player.username,
+            score: scoreNumber(opponentStored.score),
+            elapsedMs: opponentElapsedMs ?? 1,
+          };
+    const completedMatch: CompletedMatch | null =
+      solved &&
+      humanMatch.gameSeed !== undefined &&
+      humanMatch.gameSeed !== ''
+        ? {
+            matchId,
+            date,
+            difficulty,
+            gameSeed: humanMatch.gameSeed,
+            completedAt,
+            players: [
+              completedPlayer(humanMatch.players[0]),
+              completedPlayer(humanMatch.players[1]),
+            ],
+          }
+        : null;
     const sharedBoardKey = boardKey(date, difficulty, userId, matchId);
     const matchLockKey = lockKey(date, difficulty, userId, matchId);
     if (lockToken === undefined) throw new Error('Lock token missing');
@@ -1397,8 +1439,24 @@ const judgeTurn = async (params: {
     await tx.hSet(key, attemptValues);
     if (opponentValues !== null) await tx.hSet(opponentKey, opponentValues);
     await tx.set(matchKey(matchId), JSON.stringify(nextMatch));
+    if (completedMatch !== null) {
+      try {
+        await queueCompletedMatch(tx, completedMatch);
+      } catch (error) {
+        // Never let the tournament handoff block the match completion.
+        console.error('Tournament handoff failed', error);
+      }
+    }
     if ((await tx.exec()) === null) {
       throw new Error('A turn is already in progress');
+    }
+    if (completedMatch !== null) {
+      try {
+        await settleTournamentMatch(redis, matchId);
+      } catch (error) {
+        // Tournament scoring is best effort; the inbox recovers a failure.
+        console.error('Tournament settlement failed', error);
+      }
     }
     return {
       letters: board.letters,

@@ -12,6 +12,8 @@ import { GameHeader } from './components/GameHeader';
 import { GameResult } from './components/GameResult';
 import { Leaderboard } from './components/Leaderboard';
 import { LeaderboardOverlay } from './components/LeaderboardOverlay';
+import { Tournament } from './components/Tournament';
+import { TournamentOverlay } from './components/TournamentOverlay';
 import {
   GameModeSwitch,
   MatchEndedPanel,
@@ -61,6 +63,15 @@ export const App = () => {
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('view') === 'leaderboard'
   );
+  const [tournamentOpen, setTournamentOpen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('view') === 'tournament'
+  );
+  const [tournamentWeek, setTournamentWeek] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('week');
+  });
   const [leaderboardDifficulty, setLeaderboardDifficulty] =
     useState<Difficulty | null>(() => {
       if (typeof window === 'undefined') return null;
@@ -79,8 +90,10 @@ export const App = () => {
     url.searchParams.set('category', 'ai');
     url.searchParams.set('period', 'daily');
     url.searchParams.set('difficulty', level);
+    url.searchParams.delete('week');
     window.history.replaceState(null, '', url);
     setLeaderboardDifficulty(level);
+    setTournamentOpen(false);
     setLeaderboardOpen(true);
   }, [game.puzzle?.difficulty, overlayDifficulty]);
 
@@ -91,6 +104,37 @@ export const App = () => {
     url.searchParams.delete('category');
     url.searchParams.delete('period');
     url.searchParams.delete('difficulty');
+    url.searchParams.delete('week');
+    window.history.replaceState(null, '', url);
+  }, []);
+
+  const openTournament = useCallback(
+    (week: string | null) => {
+      const level = game.puzzle?.difficulty ?? overlayDifficulty;
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', 'tournament');
+      url.searchParams.set('difficulty', level);
+      url.searchParams.delete('category');
+      url.searchParams.delete('period');
+      if (week === null) url.searchParams.delete('week');
+      else url.searchParams.set('week', week);
+      window.history.replaceState(null, '', url);
+      setLeaderboardDifficulty(level);
+      setTournamentWeek(week);
+      setLeaderboardOpen(false);
+      setTournamentOpen(true);
+    },
+    [game.puzzle?.difficulty, overlayDifficulty]
+  );
+
+  const closeTournament = useCallback(() => {
+    setTournamentOpen(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('view');
+    url.searchParams.delete('category');
+    url.searchParams.delete('period');
+    url.searchParams.delete('difficulty');
+    url.searchParams.delete('week');
     window.history.replaceState(null, '', url);
   }, []);
 
@@ -311,7 +355,12 @@ export const App = () => {
               <p className="text-sm font-bold text-ink dark:text-neutral-50">
                 Leave this match?
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+              <p
+                className={
+                  'mt-1 text-xs leading-relaxed text-neutral-500 ' +
+                  'dark:text-neutral-400'
+                }
+              >
                 Your opponent will see that you left and the match will end.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -369,9 +418,12 @@ export const App = () => {
 
         {showResult && <GameResult text={resultText} tone={resultTone} />}
         {showResult && (
-          <div className="flex justify-center">
+          <div className="flex flex-wrap justify-center gap-2">
             <Button variant="secondary" onClick={openLeaderboard}>
               View leaderboard
+            </Button>
+            <Button variant="secondary" onClick={() => openTournament(null)}>
+              View tournament
             </Button>
           </div>
         )}
@@ -646,13 +698,18 @@ export const App = () => {
                     'dark:text-neutral-400'
                   }
                 >
-                  Turns alternate on this private board. Human matches do not
-                  affect the daily leaderboard.
+                  Turns alternate on this private board. Completed human
+                  matches count toward the weekly tournament.
                 </p>
               </Card>
             ) : (
               <Leaderboard onOpen={openLeaderboard} />
             )}
+            <Tournament
+              difficulty={puzzle.difficulty}
+              refreshKey={game.match?.status === 'completed' ? 1 : 0}
+              onOpen={() => openTournament(null)}
+            />
           </div>
         </div>
       </main>
@@ -661,6 +718,14 @@ export const App = () => {
         difficulty={overlayDifficulty}
         onDifficultyChange={(level) => setLeaderboardDifficulty(level)}
         onClose={closeLeaderboard}
+      />
+      <TournamentOverlay
+        key={`${tournamentOpen}-${tournamentWeek ?? ''}`}
+        open={tournamentOpen}
+        difficulty={overlayDifficulty}
+        initialWeek={tournamentWeek}
+        onDifficultyChange={(level) => setLeaderboardDifficulty(level)}
+        onClose={closeTournament}
       />
     </div>
   );

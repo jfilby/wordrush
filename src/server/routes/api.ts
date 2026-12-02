@@ -47,8 +47,11 @@ import {
 import {
   isLeaderboardCategory,
   isLeaderboardPeriod,
+  leaderboardWeekStart,
   type GlobalLeaderboardResponse,
 } from '../../shared/leaderboard';
+import type { TournamentResponse } from '../../shared/tournament';
+import { getTournamentResponse } from '../services/tournament/store';
 import {
   cancelMatchmaking,
   getActiveMatchmaking,
@@ -552,6 +555,53 @@ api.get('/leaderboard', async (c) => {
     console.error('Leaderboard load failed', error);
     return c.json<ErrorResponse>(
       { type: 'error', message: 'Failed to load leaderboard' },
+      500
+    );
+  }
+});
+
+api.get('/tournament', async (c) => {
+  const requested = c.req.query('difficulty');
+  if (requested !== undefined && !isDifficulty(requested)) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Invalid tournament difficulty' },
+      400
+    );
+  }
+  const difficulty = isDifficulty(requested)
+    ? requested
+    : postDifficulty(context.postData);
+  const requestedWeek = c.req.query('week');
+  if (
+    requestedWeek !== undefined &&
+    (!isUtcDate(requestedWeek) ||
+      leaderboardWeekStart(requestedWeek) !== requestedWeek)
+  ) {
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Invalid tournament week' },
+      400
+    );
+  }
+  const weekStart = requestedWeek ?? leaderboardWeekStart(utcDate());
+  try {
+    const { userId } = await viewer();
+    const result = await getTournamentResponse({
+      store: redis,
+      difficulty,
+      weekStart,
+      viewerId: userId,
+    });
+    if (result === null) {
+      return c.json<ErrorResponse>(
+        { type: 'error', message: 'Tournament not found' },
+        404
+      );
+    }
+    return c.json<TournamentResponse>(result);
+  } catch (error) {
+    console.error('Tournament load failed', error);
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Failed to load tournament' },
       500
     );
   }

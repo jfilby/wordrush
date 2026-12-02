@@ -29,6 +29,8 @@ the post's leaderboard.
   score and last move are shown in the game view.
 - Human matchmaking pairs waiting players on the same post and difficulty for
   an alternating-turn game on a private board, with live opponent updates.
+- Automatic weekly Human vs Human tournaments, one per difficulty, with
+  best-result scoring, live standings, shared ranks, and permanent archives.
 - Server-side answer checking; the browser never receives the solution.
 - Separate leaderboard per tier, stored in Devvit Redis.
 
@@ -101,11 +103,20 @@ another date's puzzle.
   - `games:state:{date}:{difficulty}:scores` — sorted set of `userId` by time.
   - `games:state:{date}:{difficulty}:names` — hash of `userId` to username.
 - Matchmaking state:
-  - `matches:active:{postId}:{userId}` — the current ticket or match for reconnect.
+  - `matches:active:{postId}:{userId}` — the current ticket or match for
+    reconnect.
   - `matches:queue:{postId}:{date}:{difficulty}` and its ordered index — waiting
     players, oldest first.
   - `matches:game:{matchId}` — match metadata; `games:match:{matchId}:...` —
     the private board and the two player attempts.
+- Weekly tournament state:
+  - `tour:meta:{id}`, `tour:entries:{id}`, `tour:board:{id}` — one tournament's
+    metadata, entries, and lexicographic standings.
+  - `tour:game:{id}:{date}` — each player's best result on a daily game.
+  - `tour:open`, `tour:index:{difficulty}`, `tour:inbox`, `tour:seen:{matchId}`
+    — lifecycle and recovery indexes.
+  - `lb:h2h:match:{matchId}` and `lb:h2h:completed` — the match-completion
+    handoff and tournament recovery index.
 
 ### Daily generation and corpus
 
@@ -121,4 +132,5 @@ the hourly posting job, its idempotency markers, and the moderator toggle. See
 `docs/crossword-corpus.md` for corpus attribution, rebuilding, and updates.
 Gameplay rules remain in `docs/opponent-turns.md` and
 `docs/ai-player-heuristics.md`. Human queues, private matches, and reconnect
-behavior are specified in `docs/human-matchmaking.md`.
+behavior are specified in `docs/human-matchmaking.md`. Automatic weekly Human
+vs Human tournaments are specified in `docs/weekly-tournaments.md`.

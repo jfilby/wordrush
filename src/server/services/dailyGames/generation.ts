@@ -5,6 +5,7 @@ import {
   type DailyGame,
   type DailyGameTarget,
 } from '../../../shared/dailyGame';
+import type { Difficulty } from '../../../shared/difficulty';
 import {
   acquireGenerationLock,
   gameSeed,
@@ -32,6 +33,7 @@ type GenerateDailyGameOptions = {
   force?: boolean;
   now?: () => number;
   generate: (date: string, seed: string) => Promise<DailyGame>;
+  voidTournamentDay?: (date: string, difficulty: Difficulty) => Promise<void>;
 };
 
 const errorMessage = (error: unknown): string =>
@@ -113,6 +115,13 @@ export const generateDailyGame = async (
       publishing = true;
       const result = await publishDailyGame(store, candidate, token, now());
       if (result === 'published') {
+        if (existing !== null && options.voidTournamentDay !== undefined) {
+          await options
+            .voidTournamentDay(target.date, target.difficulty)
+            .catch((error) => {
+              console.error('Tournament day void failed', error);
+            });
+        }
         console.info('Daily game generated', {
           date: target.date,
           difficulty: target.difficulty,

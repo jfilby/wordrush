@@ -11,6 +11,8 @@ import { GameResult } from './components/GameResult';
 import { Leaderboard } from './components/Leaderboard';
 import { RacePanel } from './components/RacePanel';
 import { SplashBanner } from './components/SplashBanner';
+import { Tournament } from './components/Tournament';
+import { TournamentOverlay } from './components/TournamentOverlay';
 import {
   Alert,
   BrandMark,
@@ -74,6 +76,14 @@ describe('ui smoke', () => {
         onSelect: noop,
       }),
       h(Leaderboard, { onOpen: noop }),
+      h(Tournament, { difficulty: 'easy', refreshKey: 0, onOpen: noop }),
+      h(TournamentOverlay, {
+        open: true,
+        difficulty: 'easy',
+        initialWeek: null,
+        onDifficultyChange: noop,
+        onClose: noop,
+      }),
       h(SplashBanner, { difficulty: 'medium', onPlay: noop }),
       h(DragBoard, {
         puzzle,

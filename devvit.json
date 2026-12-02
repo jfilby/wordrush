@@ -94,6 +94,10 @@
         "endpoint": "/internal/scheduler/daily-post",
         "cron": "0 * * * *"
       },
+      "tournament-maintenance": {
+        "endpoint": "/internal/scheduler/tournament-maintenance",
+        "cron": "*/10 * * * *"
+      },
       "daily-game-generation": {
         "endpoint": "/internal/scheduler/daily-game-generation"
       },

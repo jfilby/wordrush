@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   SetOptions,
   TxClientLike,
@@ -50,13 +50,18 @@ const TARGET: DailyGameTarget = { date: '2026-11-28', difficulty: 'easy' };
 type StoredValue = { value: string; expiresAt?: number };
 type ScoreMember = { member: string; score: number };
 type Command = () => unknown;
+type ExecConflictMode = 'null' | 'empty' | 'throw';
 
 /** Small synchronous Redis core with versioned WATCH and queued EXEC. */
-const createMemoryRedis = (initialNow: number) => {
+const createMemoryRedis = (
+  initialNow: number,
+  options: { execConflict?: ExecConflictMode } = {}
+) => {
   const values = new Map<string, StoredValue>();
   const hashes = new Map<string, Map<string, string>>();
   const zsets = new Map<string, Map<string, number>>();
   const versions = new Map<string, number>();
+  const execConflict = options.execConflict ?? 'null';
   let currentTime = initialNow;
   let beforeExec: (() => void | Promise<void>) | undefined;
 
@@ -217,7 +222,13 @@ const createMemoryRedis = (initialNow: number) => {
         queued = [];
         inMulti = false;
         watched.clear();
-        if (conflict) return null;
+        if (conflict) {
+          if (execConflict === 'empty') return [];
+          if (execConflict === 'throw') {
+            throw new Error('Transaction aborted');
+          }
+          return null;
+        }
         return commands.map((command) => command());
       },
       set: async (key: string, value: string, options?: SetOptions) => {
@@ -335,7 +346,8 @@ const makeGame = (
 const statePrefix = (target: DailyGameTarget): string =>
   `games:state:${target.date}:${target.difficulty}`;
 
-const prepareGenerating = async (  redis: ReturnType<typeof createMemoryRedis>,
+const prepareGenerating = async (
+  redis: ReturnType<typeof createMemoryRedis>,
   now: number
 ): Promise<string> => {
   const token = await acquireGenerationLock(redis.store, TARGET, now);
@@ -456,9 +468,9 @@ describe('generation locks', () => {
     const state = await markGenerating(redis.store, TARGET, token, NOW);
 
     expect(state).not.toBeNull();
-    expect(
-      redis.read(generationKey(TARGET.date, TARGET.difficulty))
-    ).toContain('"status":"generating"');
+    expect(redis.read(generationKey(TARGET.date, TARGET.difficulty))).toContain(
+      '"status":"generating"'
+    );
   });
 });
 
@@ -547,40 +559,79 @@ describe('daily game publication', () => {
     ).toBeUndefined();
   });
 
-  it('publishes nothing when a watched key changes before EXEC', async () => {
+  it.each(['null', 'empty', 'throw'] as const)(
+    'publishes nothing when EXEC reports the conflict as %s',
+    async (execConflict) => {
+      const redis = createMemoryRedis(NOW, { execConflict });
+      const token = await prepareGenerating(redis, NOW);
+      const game = makeGame(TARGET);
+      const prefix = statePrefix(TARGET);
+      const boardKey = `${prefix}:board`;
+      const statusKey = generationKey(TARGET.date, TARGET.difficulty);
+      const gameKey = dailyGameKey(TARGET.date, TARGET.difficulty);
+      const lockKey = generationLockKey(TARGET.date, TARGET.difficulty);
+      const member = dailyGameMember(TARGET.date, TARGET.difficulty);
+      const concurrent = 'concurrent-writer';
+      redis.write(boardKey, 'pending-board');
+      redis.zAdd(RECOVERY_KEY, { member, score: NOW });
+      const statusBefore = redis.read(statusKey);
+      const errorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      redis.setBeforeExec(async () => {
+        await redis.store.set(gameKey, concurrent);
+      });
+      const result = await publishDailyGame(
+        redis.store,
+        game,
+        token,
+        NOW + 500
+      );
+      redis.clearBeforeExec();
+      errorSpy.mockRestore();
+
+      expect(result).toBe('conflict');
+      expect(redis.read(gameKey)).toBe(concurrent);
+      expect(redis.read(statusKey)).toBe(statusBefore);
+      expect(redis.read(boardKey)).toBe('pending-board');
+      expect(redis.read(lockKey)).toBe(token);
+      expect(redis.zRange(RECOVERY_KEY, 0, -1, { by: 'rank' })).toEqual([
+        { member, score: NOW },
+      ]);
+      expect(redis.zRange(UPCOMING_KEY, 0, -1, { by: 'rank' })).toEqual([]);
+    }
+  );
+
+  it('ignores concurrent writes to the global indexes', async () => {
     const redis = createMemoryRedis(NOW);
     const token = await prepareGenerating(redis, NOW);
     const game = makeGame(TARGET);
-    const prefix = statePrefix(TARGET);
-    const boardKey = `${prefix}:board`;
-    const statusKey = generationKey(TARGET.date, TARGET.difficulty);
     const gameKey = dailyGameKey(TARGET.date, TARGET.difficulty);
-    const lockKey = generationLockKey(TARGET.date, TARGET.difficulty);
     const member = dailyGameMember(TARGET.date, TARGET.difficulty);
-    redis.write(boardKey, 'pending-board');
-    redis.zAdd(RECOVERY_KEY, { member, score: NOW });
-    const statusBefore = redis.read(statusKey);
-
     redis.setBeforeExec(async () => {
+      redis.clearBeforeExec();
       await redis.store.zAdd(UPCOMING_KEY, {
         member: 'concurrent:easy',
         score: NOW,
       });
+      await redis.store.zAdd(REGISTRY_KEY, {
+        member: 'concurrent:easy',
+        score: NOW,
+      });
     });
+
     const result = await publishDailyGame(redis.store, game, token, NOW + 500);
     redis.clearBeforeExec();
 
-    expect(result).toBe('conflict');
-    expect(redis.read(gameKey)).toBeUndefined();
-    expect(redis.read(statusKey)).toBe(statusBefore);
-    expect(redis.read(boardKey)).toBe('pending-board');
-    expect(redis.read(lockKey)).toBe(token);
-    expect(redis.zRange(RECOVERY_KEY, 0, -1, { by: 'rank' })).toEqual([
-      { member, score: NOW },
-    ]);
-    expect(redis.zRange(UPCOMING_KEY, 0, -1, { by: 'rank' })).toEqual([
-      { member: 'concurrent:easy', score: NOW },
-    ]);
+    expect(result).toBe('published');
+    expect(parseDailyGame(redis.read(gameKey))).toEqual(game);
+    expect(redis.zRange(UPCOMING_KEY, 0, -1, { by: 'rank' })).toEqual(
+      expect.arrayContaining([
+        { member: 'concurrent:easy', score: NOW },
+        { member, score: utcDayStart(TARGET.date) },
+      ])
+    );
   });
 });
 
@@ -637,6 +688,33 @@ describe('entry reuse', () => {
     );
     expect(redis.read(generationLockKey(TARGET.date, TARGET.difficulty))).toBe(
       token
+    );
+  });
+
+  it('rejects an answer when a nearby game appears before EXEC', async () => {
+    const redis = createMemoryRedis(NOW, { execConflict: 'empty' });
+    const token = await prepareGenerating(redis, NOW);
+    const near: DailyGameTarget = { date: '2026-11-27', difficulty: 'easy' };
+    const nearKey = dailyGameKey(near.date, near.difficulty);
+    redis.setBeforeExec(async () => {
+      redis.clearBeforeExec();
+      redis.write(nearKey, JSON.stringify(makeGame(near, { letter: 'A' })));
+    });
+
+    const result = await publishDailyGame(
+      redis.store,
+      makeGame(TARGET, { letter: 'A' }),
+      token,
+      NOW + 500
+    );
+    redis.clearBeforeExec();
+
+    expect(result).toBe('conflict');
+    expect(redis.read(dailyGameKey(TARGET.date, TARGET.difficulty))).toBe(
+      undefined
+    );
+    expect(redis.read(nearKey)).toBe(
+      JSON.stringify(makeGame(near, { letter: 'A' }))
     );
   });
 

@@ -40,6 +40,15 @@ const mock = vi.hoisted(() => ({
       failed: unknown[];
     }>
   >(async () => ({ created: ['post-1'], skipped: [], failed: [] })),
+  tournamentMaintenance: vi.fn(async () => ({
+    ensured: 3,
+    processed: 0,
+    deferred: 0,
+    queued: 0,
+    closed: 0,
+    recalculated: 3,
+  })),
+  voidTournament: vi.fn(async () => true),
 }));
 
 vi.mock('@devvit/web/server', () => ({
@@ -88,6 +97,11 @@ vi.mock('../services/dailyPosts/posting', () => ({
 
 vi.mock('../services/dailyPosts/settings', () => ({
   loadDailyPostsEnabled: mock.loadDailyPostsEnabled,
+}));
+
+vi.mock('../services/tournament/store', () => ({
+  runTournamentMaintenance: mock.tournamentMaintenance,
+  voidTournamentGame: mock.voidTournament,
 }));
 
 import { schedulerRoutes } from './scheduler';
@@ -159,6 +173,21 @@ describe('scheduler routes', () => {
     const response = await post('/daily-maintenance', {});
     expect(response.status).toBe(200);
     expect(mock.bootstrap).toHaveBeenCalledOnce();
+  });
+
+  it('runs tournament maintenance', async () => {
+    const response = await post('/tournament-maintenance', {});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: 'ok',
+      ensured: 3,
+      processed: 0,
+      deferred: 0,
+      queued: 0,
+      closed: 0,
+      recalculated: 3,
+    });
+    expect(mock.tournamentMaintenance).toHaveBeenCalledOnce();
   });
 
   it('defers stale generation jobs while the corpus is not ready', async () => {

@@ -77,7 +77,9 @@ Identical date, seed, corpus, and exclusion set still produce identical games.
 Publication re-reads the same window inside the watched transaction. If the
 candidate shares an answer with a game published concurrently, the publish is
 abandoned and generation retries with a fresh seed suffix and the refreshed
-exclusion set. Three attempts are made before the job records a failure.
+exclusion set. Three attempts are made before the job records a failure. The
+stored game key is re-read after `EXEC`, because Redis clients report a lost
+`WATCH` differently; the old game always wins until a replacement is written.
 
 A seeded PRNG controls difficulty, layout orientation, candidate order, and
 clue choice. The constructor selects a compact standard block layout for the

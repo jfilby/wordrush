@@ -77,6 +77,10 @@ const stateKeys = (target: DailyGameTarget, players: string[]): string[] => {
 
 const unique = (keys: string[]): string[] => [...new Set(keys)];
 
+/** A lost WATCH yields no replies; clients report null or an empty array. */
+const transactionAborted = (result: unknown): boolean =>
+  result === null || (Array.isArray(result) && result.length === 0);
+
 export const LEGACY_SOLO_PURGE_KEY = 'games:state:legacy-solo-purge:v1';
 
 /** The 14 retained dates, which are the only dates players can have state. */
@@ -256,7 +260,7 @@ export const markGenerating = async (
     score: utcDayStart(target.date),
   });
   const result = await tx.exec();
-  return result === null ? null : state;
+  return transactionAborted(result) ? null : state;
 };
 
 export const markFailed = async (
@@ -327,24 +331,20 @@ export const publishDailyGame = async (
   const tx = await watchOwnedLock(store, target, token);
   if (tx === null) return 'conflict';
   const nearbyKeys = nearbyGameKeys(target);
-  await tx.watch(
-    ...nearbyKeys,
-    gameKey,
-    statusKey,
-    UPCOMING_KEY,
-    REGISTRY_KEY,
-    RECOVERY_KEY,
-    ...resetKeys
-  );
+  // Only watched keys whose prior value drives this transaction belong here.
+  // The global indexes are write-only, so watching them would abort unrelated
+  // publishes, including bulk regenerations.
+  await tx.watch(...nearbyKeys, gameKey, statusKey, ...resetKeys);
   const used = await answersIn(store, nearbyKeys);
   // WATCH makes the reuse check atomic with the publish.
   if (dailyGameAnswers(game).some((answer) => used.has(answer))) {
     await tx.unwatch();
     return 'conflict';
   }
+  const serialized = JSON.stringify(game);
   await tx.multi();
   if (resetKeys.length > 0) await tx.del(...resetKeys);
-  await tx.set(gameKey, JSON.stringify(game));
+  await tx.set(gameKey, serialized);
   await tx.zAdd(UPCOMING_KEY, {
     member: memberOf(target),
     score: utcDayStart(target.date),
@@ -356,7 +356,15 @@ export const publishDailyGame = async (
   await tx.set(statusKey, JSON.stringify(state));
   await tx.zRem(RECOVERY_KEY, [memberOf(target)]);
   await tx.del(lockKey);
-  return (await tx.exec()) === null ? 'conflict' : 'published';
+  try {
+    await tx.exec();
+  } catch (error) {
+    await tx.unwatch().catch(() => undefined);
+    console.error('Daily game publish transaction failed', error);
+  }
+  // EXEC abort reporting varies by client version; the game key is the source
+  // of truth, so a lost WATCH is never mistaken for a successful publish.
+  return (await store.get(gameKey)) === serialized ? 'published' : 'conflict';
 };
 
 export const registerTargets = async (
@@ -519,7 +527,7 @@ export const clearAllDailyGames = async (
     await tx.zRem(UPCOMING_KEY, [memberOf(target)]);
     await tx.zRem(REGISTRY_KEY, [memberOf(target)]);
     await tx.zRem(RECOVERY_KEY, [memberOf(target)]);
-    if ((await tx.exec()) !== null) cleared += 1;
+    if (!transactionAborted(await tx.exec())) cleared += 1;
   }
   return { targets: targets.length, cleared };
 };
@@ -561,7 +569,7 @@ export const cleanupExpiredGames = async (
     await tx.zRem(UPCOMING_KEY, [memberOf(target)]);
     await tx.zRem(REGISTRY_KEY, [memberOf(target)]);
     await tx.zRem(RECOVERY_KEY, [memberOf(target)]);
-    if ((await tx.exec()) !== null) removed += 1;
+    if (!transactionAborted(await tx.exec())) removed += 1;
   }
   return removed;
 };

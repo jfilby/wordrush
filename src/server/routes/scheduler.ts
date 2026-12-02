@@ -29,6 +29,10 @@ import {
 import { runDailyPosting } from '../services/dailyPosts/posting';
 import { loadDailyPostsEnabled } from '../services/dailyPosts/settings';
 import { generateGame } from '../services/generating/proceduralGame';
+import {
+  runTournamentMaintenance,
+  voidTournamentGame,
+} from '../services/tournament/store';
 import { isRecord } from '../../shared/dailyGame';
 import { DIFFICULTIES } from '../../shared/difficulty';
 
@@ -137,6 +141,16 @@ schedulerRoutes.post('/daily-post', async (c) => {
   }
 });
 
+schedulerRoutes.post('/tournament-maintenance', async (c) => {
+  try {
+    const result = await runTournamentMaintenance(redis, Date.now());
+    return c.json({ status: 'ok', ...result });
+  } catch (error) {
+    console.error('Tournament maintenance failed', error);
+    return c.json({ status: 'error' }, 500);
+  }
+});
+
 schedulerRoutes.post('/daily-game-generation', async (c) => {
   const body = await c.req.json<TaskRequest>().catch(() => null);
   const data = parseDailyGameTaskData(body?.data);
@@ -164,6 +178,9 @@ schedulerRoutes.post('/daily-game-generation', async (c) => {
             difficulty: data.difficulty,
           })
         ),
+      voidTournamentDay: async (date, difficulty) => {
+        await voidTournamentGame(redis, date, difficulty);
+      },
     });
     return c.json({ status: 'ok', outcome: result.status });
   } catch (error) {
@@ -210,6 +227,9 @@ schedulerRoutes.post('/daily-games-rebuild', async (c) => {
               corpus,
               await recentlyUsedAnswers(redis, target)
             ),
+          voidTournamentDay: async (targetDate, targetDifficulty) => {
+            await voidTournamentGame(redis, targetDate, targetDifficulty);
+          },
         });
         if (result.status === 'generated' || result.status === 'exists') {
           generated += 1;

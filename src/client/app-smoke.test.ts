@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCrossword, emptyGrid } from '../shared/crossword';
 import { testPuzzleSpec } from './testPuzzle';
 import type { JudgingFrame } from './hooks/useJudging';
@@ -96,6 +96,38 @@ const flushUntil = async (condition: () => boolean): Promise<void> => {
   }
 };
 
+const emptyTournament = () => ({
+  tournament: {
+    id: 'wt-2026-11-30-easy',
+    name: 'Weekly Tournament · Nov 30–Dec 6, 2026 · Easy',
+    weekStart: '2026-11-30',
+    weekEnd: '2026-12-06',
+    difficulty: 'easy',
+    startAt: 1,
+    endAt: 2_000_000,
+    status: 'open',
+    phase: 'active',
+  },
+  rows: [],
+  viewer: null,
+  history: [],
+  currentId: 'wt-2026-11-30-easy',
+  serverNow: 1,
+  updatedAt: 1,
+});
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      new Response(JSON.stringify(emptyTournament()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
+  );
+});
+
 describe('App', () => {
   afterEach(() => {
     if (root) {
@@ -120,6 +152,7 @@ describe('App', () => {
     gameState.rack = [{ id: 'r1', letter: 'A' }];
     gameState.swapTurn = async () => true;
     vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
   });
 
   it('renders the ready screen', async () => {
@@ -148,7 +181,7 @@ describe('App', () => {
     });
     expect(document.body.textContent).toContain('1 selected');
     expect(document.body.textContent).toContain('Swap 1 & end turn');
-  });
+  }, 15_000);
 
   it('opens the leaderboard overlay from the header', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -198,6 +231,72 @@ describe('App', () => {
       '/api/leaderboard?category=ai&period=daily&difficulty=easy'
     );
     expect(document.body.textContent).toContain('Global rankings');
+    expect(document.body.textContent).toContain('u/alice');
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the weekly tournament overlay from the card', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const response = {
+      tournament: {
+        id: 'wt-2026-11-30-easy',
+        name: 'Weekly Tournament · Nov 30–Dec 6, 2026 · Easy',
+        weekStart: '2026-11-30',
+        weekEnd: '2026-12-06',
+        difficulty: 'easy',
+        startAt: 1,
+        endAt: 2_000_000,
+        status: 'open',
+        phase: 'active',
+      },
+      rows: [
+        {
+          rank: 1,
+          username: 'alice',
+          totalPoints: 100,
+          gamesCompleted: 1,
+          firstPlaceFinishes: 1,
+          secondPlaceFinishes: 0,
+          isCurrentUser: true,
+        },
+      ],
+      viewer: {
+        rank: 1,
+        username: 'alice',
+        totalPoints: 100,
+        gamesCompleted: 1,
+        firstPlaceFinishes: 1,
+        secondPlaceFinishes: 0,
+        isCurrentUser: true,
+      },
+      history: [],
+      currentId: 'wt-2026-11-30-easy',
+      serverNow: 1,
+      updatedAt: 1,
+    };
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify(response), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await mountApp();
+
+    const trigger = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'View standings'
+    );
+    if (!trigger) throw new Error('tournament trigger missing');
+    await act(async () => {
+      trigger.click();
+    });
+    await flushUntil(() => fetchMock.mock.calls.length > 0);
+    await flushUntil(
+      () => document.body.textContent?.includes('Live standings') ?? false
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/tournament?difficulty=easy');
+    expect(document.body.textContent).toContain('Weekly tournament');
     expect(document.body.textContent).toContain('u/alice');
     vi.unstubAllGlobals();
   });

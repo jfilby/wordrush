@@ -27,6 +27,8 @@ import {
 } from '../../shared/difficulty';
 import type { GlobalLeaderboardResponse } from '../../shared/leaderboard';
 import { isGlobalLeaderboardResponse } from '../../shared/leaderboard';
+import type { TournamentResponse } from '../../shared/tournament';
+import { isTournamentResponse } from '../../shared/tournament';
 
 const mock = vi.hoisted(() => {
   const strings = new Map<string, string>();
@@ -1970,6 +1972,37 @@ describe('game API', () => {
 
     expect((await api.request('/leaderboard?category=human')).status).toBe(400);
     expect((await api.request('/leaderboard?period=weekly')).status).toBe(400);
+    expect(
+      [...mock.strings.keys()].some((key) =>
+        key.startsWith('lb:h2h:match:')
+      )
+    ).toBe(false);
+  });
+
+  it('serves the current tournament and validates the week', async () => {
+    const response = await api.request('/tournament?difficulty=easy');
+    expect(response.status).toBe(200);
+    const body: unknown = await response.json();
+    if (!isTournamentResponse(body)) {
+      throw new Error('Invalid tournament response');
+    }
+    const tournament: TournamentResponse = body;
+    expect(tournament.tournament.weekStart).toBe('2026-11-09');
+    expect(tournament.tournament.difficulty).toBe('easy');
+    expect(tournament.tournament.phase).toBe('active');
+    expect(tournament.rows).toEqual([]);
+    expect(tournament.viewer).toBeNull();
+    expect(tournament.history).toEqual([]);
+
+    expect((await api.request('/tournament?difficulty=nope')).status).toBe(
+      400
+    );
+    expect((await api.request('/tournament?week=2026-11-10')).status).toBe(
+      400
+    );
+    expect((await api.request('/tournament?week=2026-11-02')).status).toBe(
+      404
+    );
   });
 
   it('carries a solo turn across UTC midnight', async () => {
@@ -2437,5 +2470,36 @@ describe('human matchmaking', () => {
     expect(submitted).toMatchObject({ type: 'solved', rank: null });
     expect(mock.zsets.has(easyStateKey('scores'))).toBe(false);
     expect(first.score).toBe(0);
+
+    const tournamentId = 'wt-2026-11-09-easy';
+    expect(mock.strings.has(`lb:h2h:match:${matchId}`)).toBe(true);
+    const tournamentRows = mock.hashes.get(
+      `tour:game:${tournamentId}:2026-11-14`
+    );
+    expect(tournamentRows?.has('u1')).toBe(true);
+    expect(tournamentRows?.has('u2')).toBe(true);
+    expect(mock.hashes.get(`tour:entries:${tournamentId}`)?.size).toBe(2);
+    expect(
+      [...(mock.zsets.get('lb:h2h:completed')?.keys() ?? [])]
+    ).toContain(matchId);
+
+    const tournamentResponse = await api.request(
+      '/tournament?difficulty=easy'
+    );
+    expect(tournamentResponse.status).toBe(200);
+    const tournamentBody: unknown = await tournamentResponse.json();
+    if (!isTournamentResponse(tournamentBody)) {
+      throw new Error('Invalid tournament response');
+    }
+    expect(tournamentBody.rows.map((row) => row.username)).toEqual([
+      'alice',
+      'bob',
+    ]);
+    expect(tournamentBody.viewer).toMatchObject({
+      rank: 2,
+      username: 'bob',
+      totalPoints: 80,
+      gamesCompleted: 1,
+    });
   });
 });
