@@ -13,7 +13,10 @@ import {
   type RackTile,
 } from '../../shared/api';
 import type { Difficulty } from '../../shared/difficulty';
-import type { AiLeaderboardResult } from '../../shared/leaderboard';
+import {
+  aiFirstOpenKey,
+  type AiLeaderboardResult,
+} from '../../shared/leaderboard';
 import {
   EMPTY,
   RACK_SIZE,
@@ -1625,11 +1628,12 @@ export const restartAttempt = async (
 ): Promise<void> => {
   await withLock(date, difficulty, userId, async () => {
     // Only this player's solo game is reset; matches and other players
-    // keep their boards.
+    // keep their boards. Clearing the first-open anchor restarts the clock.
     await redis.del(
       attemptKey(date, difficulty, userId),
       aiAttemptKey(date, difficulty, userId),
-      boardKey(date, difficulty, userId)
+      boardKey(date, difficulty, userId),
+      aiFirstOpenKey(date, difficulty, userId)
     );
   });
 };

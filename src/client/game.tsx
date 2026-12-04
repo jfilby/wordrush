@@ -10,6 +10,7 @@ import { DragBoard } from './components/DragBoard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GameHeader } from './components/GameHeader';
 import { GameResult } from './components/GameResult';
+import { HelpOverlay } from './components/HelpOverlay';
 import { Leaderboard } from './components/Leaderboard';
 import { LeaderboardOverlay } from './components/LeaderboardOverlay';
 import { StreakCard } from './components/Streak';
@@ -75,6 +76,7 @@ export const App = () => {
   const [swapMode, setSwapMode] = useState(false);
   const [swapIds, setSwapIds] = useState<Set<string>>(() => new Set());
   const [leaveMatchId, setLeaveMatchId] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(
     () =>
       typeof window !== 'undefined' &&
@@ -124,6 +126,9 @@ export const App = () => {
     url.searchParams.delete('week');
     window.history.replaceState(null, '', url);
   }, []);
+
+  const openHelp = useCallback(() => setHelpOpen(true), []);
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
 
   const openTournament = useCallback(
     (week: string | null) => {
@@ -360,6 +365,7 @@ export const App = () => {
           soundEnabled={soundEnabled}
           onToggleSound={toggleSound}
           onOpenLeaderboard={openLeaderboard}
+          onOpenHelp={openHelp}
           streak={streak}
         />
 
@@ -751,6 +757,7 @@ export const App = () => {
           </div>
         </div>
       </main>
+      <HelpOverlay open={helpOpen} onClose={closeHelp} />
       <LeaderboardOverlay
         open={leaderboardOpen}
         difficulty={overlayDifficulty}

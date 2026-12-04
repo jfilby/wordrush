@@ -184,6 +184,24 @@ describe('App', () => {
     expect(document.body.textContent).toContain('Swap 1 & end turn');
   }, 15_000);
 
+  it('opens the how-to-play dialog from the header', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    await mountApp();
+
+    const helpButton =
+      document.querySelector<HTMLButtonElement>('[aria-label="How to play"]');
+    await act(async () => helpButton?.click());
+
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain('How to play');
+    expect(dialog?.textContent).toContain('Each correct letter is +1.');
+
+    const closeButton =
+      document.querySelector<HTMLButtonElement>('[aria-label="Close help"]');
+    await act(async () => closeButton?.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('shows the daily streak card', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     const view = buildStreakView(

@@ -42,8 +42,12 @@ Dark mode remains OS-driven via Tailwind's `dark:` variants.
 
 ## Components
 
-- `GameHeader.tsx` — brand mark, puzzle metadata, Easy/Medium/Hard switcher
-  (green, blue and red), and restart control.
+- `GameHeader.tsx` — brand mark, puzzle metadata, streak badge,
+  Easy/Medium/Hard switcher (green, blue and red), and compact leaderboard,
+  help, restart, and sound actions. Icon-only actions share a row with the
+  difficulty switcher on narrow screens.
+- `HelpOverlay.tsx` — accessible quick-guide dialog opened from the header
+  question-mark action.
 - `RacePanel.tsx` — navy scoreboard with both players, elapsed time, turn,
   lead status and a live turn indicator for AI or human opponents.
 - `Matchmaking.tsx` — AI/human mode switch, waiting screen with live wait time,

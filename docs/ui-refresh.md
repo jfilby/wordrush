@@ -10,7 +10,7 @@ embedded viewport without changing gameplay, APIs, or persistence.
 - Replace the crowded stat chips with a navy race panel for both scores,
   elapsed time, turn number, and a concise turn status.
 - Give the puzzle header a stronger WordRush mark, clearer authorship, an
-  Easy/Medium/Hard switcher, and an always-visible restart action.
+  Easy/Medium/Hard switcher, and always-visible help and restart actions.
 - Place a more tactile board and five-slot letter rack directly beneath the
   active clue.
 - Keep the orange/navy palette, dark mode, and judging animations.
@@ -31,4 +31,5 @@ embedded viewport without changing gameplay, APIs, or persistence.
 ## Regression checks
 
 - TypeScript build, ESLint, unit tests, and component smoke tests.
-- App smoke test verifies the race panel, absent grid progress, and restart.
+- App smoke test verifies the race panel, absent grid progress, restart, and
+  the how-to-play dialog.

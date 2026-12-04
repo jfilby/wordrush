@@ -38,8 +38,8 @@ export const StreakBadge = ({ streak }: { streak: StreakView | null }) => {
       title={`Best streak: ${streak.bestStreak}`}
       aria-label={ariaLabel(streak)}
       className={
-        'inline-flex min-h-8 items-center gap-1 rounded-full border ' +
-        'px-2.5 py-1 text-xs font-bold tabular-nums ' +
+        'inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full ' +
+        'border px-2.5 py-1 text-xs font-bold tabular-nums ' +
         (active
           ? 'border-brand/30 bg-brand-tint text-ink ' +
             'dark:border-brand/30 dark:bg-brand-tint-dark ' +

@@ -45,8 +45,8 @@ Human is hidden until Phase 3.
 - In Human vs AI, a player gets one result per daily game, meaning per UTC
   date and difficulty. The first completed attempt is final.
 - The leaderboard clock starts when the attempt is created, not when the
-  result is submitted. Restarting never resets it and never replaces a
-  recorded result.
+  result is submitted. Restarting an unfinished attempt starts a fresh clock;
+  a stored result is never replaced.
 - Human vs Human is deferred to Phase 3. No Human vs Human rating or record is
   written before then, and earlier matches are not backfilled.
 - A draw is not a win. A loss or draw breaks a win streak; a skipped date does
@@ -155,8 +155,8 @@ board.
   created, before the player can submit. Completion reads it; if it is somehow
   absent, completion backfills it once from the server-stored `startedAt`,
   never from the submission time. A legacy attempt is also backfilled at load
-  time. Restart deletes the attempt and its `startedAt`, which is why the
-  separate `lb:first-open` key exists.
+  time. Restarting deletes the attempt, its `startedAt`, and the first-open
+  key, so the next attempt starts a fresh clock.
 - The server calculates the score as `correct cells owned - wrong letters
   reclaimed + completed entry lengths owned`. Overlapping cells can count for
   both an across and a down entry. The client's score is never trusted.
@@ -166,17 +166,17 @@ board.
   on screen.
 - An AI result requires a completed solve. A Human vs Human result requires a
   completed match, not a personal solve. An in-progress or incorrect AI
-  attempt never creates a result. A discarded attempt does not stop a later
-  completion, but it never resets the clock.
+  attempt never creates a result. A restart discards the attempt and its
+  clock, but an already stored result stays final.
 - One AI result exists per player, UTC date, and difficulty. One Human vs
   Human result exists per match and player. A repeated submission returns the
   stored result and changes nothing.
 - A result belongs to its puzzle date even if the solve finishes after
   midnight.
-- Restarting before completion clears progress but does not clear the stored
-  first-open timestamp. Restarting after completion does not remove the
-  result and cannot replace its time or score; a later practice solve reports
-  the stored time and score.
+- Restarting before completion clears progress and the first-open timestamp,
+  so the new attempt starts at 0:00. Restarting after completion does not
+  remove the result and cannot replace its time or score; a later practice
+  solve reports the stored time and score.
 - A forced replacement of a daily game voids that date and difficulty before
   the replacement publishes. It deletes the old AI result and first-open keys,
   removes their daily index members, and, from Phase 2, recomputes the
@@ -271,8 +271,8 @@ The following never create or update a result:
 - An abandoned match without a forfeit decision, a cancelled match, or an
   unfinished match.
 - A repeated submission, retry, reload, or duplicate request.
-- A restart, difficulty switch, or board reset used to improve or replace a
-  result.
+- A restart, difficulty switch, or board reset after a stored result used to
+  replace that result.
 - A client-supplied score, time, outcome, user id, or username.
 - A board that does not match the authenticated player's attempt.
 
@@ -632,7 +632,8 @@ because ratings were already being recorded.
 - Time and score are server-calculated; client values are ignored.
 - A player's first AI completion for a daily game is terminal. Duplicate
   submissions, retries, reloads, and replays are no-ops.
-- Restarts do not reset the clock or remove a stored result.
+- Restarts reset an unfinished attempt's clock but never remove or replace a
+  stored result.
 - A result is bound to the authenticated player's attempt, date, and
   difficulty. A board, match id, or user id from the client is not an
   authorization credential.
@@ -663,12 +664,12 @@ until the next eligible variant.
 
 - A player's first AI completion creates exactly one result; retries and
   repeated submissions do not change time, score, streak, or wins.
-- The first-open key is written at attempt creation, survives restart, and is
-  never written or moved by completion.
+- The first-open key is written at attempt creation and is replaced by a
+  restart so the next attempt starts a fresh clock.
 - A watched-key conflict or retried completion returns the stored result
   without applying an aggregate, streak, or ELO change twice.
-- Restarting before completion keeps the original first-open clock;
-  restarting after completion leaves the result and summary intact.
+- Restarting before completion clears the first-open clock and starts a fresh
+  attempt; restarting after completion leaves the result and summary intact.
 - A draw and a loss neither add a win nor keep the current streak; a skipped
   date does not break it.
 - Daily, Weekly, and All-time boundaries land on UTC midnight and Monday

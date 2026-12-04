@@ -1743,8 +1743,32 @@ describe('game API', () => {
     expect(restarted.rack).toHaveLength(5);
     expect(restarted.turn).toBe(1);
     expect(restarted.completion).toBeNull();
-    expect(restarted.startedAt).toBe(started.startedAt);
+    expect(restarted.startedAt).toBe(started.startedAt + 6000);
     expect(restarted.leaderboard.map((row) => row.username)).toContain('alice');
+  });
+
+  it('restarts the clock for an unfinished attempt', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+
+    const started = await getGame();
+    vi.advanceTimersByTime(5000);
+    const restarted = await postJson<GameResponse>('/game/restart', {});
+
+    expect(restarted.startedAt).toBe(started.startedAt + 5000);
+    expect((await getGame()).startedAt).toBe(restarted.startedAt);
+
+    vi.advanceTimersByTime(2000);
+    completeBoard('u1');
+    setAiScore(0);
+    const solved = await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+
+    expect(solved).toMatchObject({
+      type: 'solved',
+      elapsedMs: 2000,
+    });
   });
 
   it('keeps the official time after a restart and re-solve', async () => {

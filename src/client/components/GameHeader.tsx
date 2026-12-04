@@ -1,9 +1,10 @@
+import type { ReactNode } from 'react';
 import type { Difficulty } from '../../shared/difficulty';
 import type { StreakView } from '../../shared/streak';
 import { DIFFICULTIES, DIFFICULTY_LABELS } from '../../shared/difficulty';
 import { difficultyBadgeStyles } from '../lib/difficulty';
 import { StreakBadge } from './Streak';
-import { BrandMark, Button } from './ui';
+import { BrandMark } from './ui';
 
 type Props = {
   title: string;
@@ -19,8 +20,46 @@ type Props = {
   soundEnabled: boolean;
   onToggleSound: () => void;
   onOpenLeaderboard: () => void;
+  onOpenHelp: () => void;
   streak: StreakView | null;
 };
+
+type HeaderActionProps = {
+  label: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+};
+
+const HeaderAction = ({
+  label,
+  pressed,
+  disabled,
+  onClick,
+  children,
+}: HeaderActionProps) => (
+  <button
+    type="button"
+    title={label}
+    aria-label={label}
+    aria-pressed={pressed}
+    disabled={disabled}
+    onClick={onClick}
+    className={
+      'inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center ' +
+      'gap-1.5 rounded-full px-2 text-sm font-semibold transition-all ' +
+      'duration-150 active:scale-[0.98] enabled:hover:bg-neutral-100 ' +
+      'enabled:hover:text-neutral-900 disabled:cursor-not-allowed ' +
+      'disabled:opacity-40 sm:min-w-0 sm:px-3 lg:px-4 ' +
+      'motion-reduce:transition-none dark:text-neutral-400 ' +
+      'dark:enabled:hover:bg-neutral-800 ' +
+      'dark:enabled:hover:text-neutral-100'
+    }
+  >
+    {children}
+  </button>
+);
 
 const RestartIcon = () => (
   <svg
@@ -51,6 +90,23 @@ const TrophyIcon = () => (
   >
     <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z" />
     <path d="M7 6H4v2a4 4 0 0 0 4 4M17 6h3v2a4 4 0 0 1-4 4" />
+  </svg>
+);
+
+const HelpIcon = () => (
+  <svg
+    aria-hidden="true"
+    className="size-4"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.5 9a2.5 2.5 0 1 1 4 2c-.8.6-1.5 1-1.5 2" />
+    <path d="M12 17h.01" />
   </svg>
 );
 
@@ -91,12 +147,13 @@ export const GameHeader = ({
   soundEnabled,
   onToggleSound,
   onOpenLeaderboard,
+  onOpenHelp,
   streak,
 }: Props) => (
-  <header className="flex flex-wrap items-center gap-3">
+  <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
     <div className="flex min-w-0 flex-1 items-center gap-3">
       <BrandMark />
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <p
           className={
             'text-[10px] font-bold uppercase tracking-[0.2em] ' +
@@ -129,6 +186,7 @@ export const GameHeader = ({
           u/{username || 'anonymous'}
         </p>
       </div>
+      <StreakBadge streak={streak} />
     </div>
     <div
       className={
@@ -136,7 +194,6 @@ export const GameHeader = ({
         'sm:justify-end xl:basis-auto'
       }
     >
-      <StreakBadge streak={streak} />
       <div
         role="group"
         aria-label="Difficulty"
@@ -157,8 +214,8 @@ export const GameHeader = ({
               disabled={!canSwitchDifficulty}
               onClick={() => onSelectDifficulty(level)}
               className={
-                'rounded-full px-2.5 py-1 text-[11px] font-semibold ' +
-                'transition-colors disabled:cursor-not-allowed ' +
+                'rounded-full px-2 py-1 text-[11px] font-semibold ' +
+                'transition-colors sm:px-2.5 disabled:cursor-not-allowed ' +
                 'disabled:opacity-50 ' +
                 (active
                   ? `${difficultyBadgeStyles[level]} ring-1 ring-inset`
@@ -172,36 +229,36 @@ export const GameHeader = ({
           );
         })}
       </div>
-      <Button
-        variant="quiet"
-        onClick={onOpenLeaderboard}
-        aria-label="View leaderboard"
-      >
-        <TrophyIcon />
-        <span className="hidden sm:inline">Leaderboard</span>
-      </Button>
-      <Button
-        variant="quiet"
-        onClick={onRestart}
-        disabled={!canRestart}
-        aria-label={restarting ? 'Restarting puzzle' : 'Restart puzzle'}
-      >
-        <RestartIcon />
-        <span className="hidden sm:inline">
-          {restarting ? 'Restarting…' : 'Restart'}
-        </span>
-      </Button>
-      <Button
-        variant="quiet"
-        onClick={onToggleSound}
-        aria-pressed={soundEnabled}
-        aria-label={soundEnabled ? 'Mute sounds' : 'Unmute sounds'}
-      >
-        <SoundIcon muted={!soundEnabled} />
-        <span className="hidden sm:inline">
-          {soundEnabled ? 'Sound on' : 'Sound off'}
-        </span>
-      </Button>
+      <div className="ml-auto flex items-center gap-0.5 sm:gap-1">
+        <HeaderAction label="View leaderboard" onClick={onOpenLeaderboard}>
+          <TrophyIcon />
+          <span className="hidden sm:inline">Leaderboard</span>
+        </HeaderAction>
+        <HeaderAction
+          label={restarting ? 'Restarting puzzle' : 'Restart puzzle'}
+          disabled={!canRestart}
+          onClick={onRestart}
+        >
+          <RestartIcon />
+          <span className="hidden sm:inline">
+            {restarting ? 'Restarting…' : 'Restart'}
+          </span>
+        </HeaderAction>
+        <HeaderAction label="How to play" onClick={onOpenHelp}>
+          <HelpIcon />
+          <span className="hidden sm:inline">Help</span>
+        </HeaderAction>
+        <HeaderAction
+          label={soundEnabled ? 'Mute sounds' : 'Unmute sounds'}
+          pressed={soundEnabled}
+          onClick={onToggleSound}
+        >
+          <SoundIcon muted={!soundEnabled} />
+          <span className="hidden sm:inline">
+            {soundEnabled ? 'Sound on' : 'Sound off'}
+          </span>
+        </HeaderAction>
+      </div>
     </div>
   </header>
 );

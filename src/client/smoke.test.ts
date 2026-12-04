@@ -13,6 +13,7 @@ import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
 import { GameHeader } from './components/GameHeader';
 import { GameResult } from './components/GameResult';
+import { HelpOverlay } from './components/HelpOverlay';
 import { Leaderboard } from './components/Leaderboard';
 import { RacePanel } from './components/RacePanel';
 import { SplashBanner } from './components/SplashBanner';
@@ -61,6 +62,7 @@ describe('ui smoke', () => {
         soundEnabled: true,
         onToggleSound: noop,
         onOpenLeaderboard: noop,
+        onOpenHelp: noop,
         streak,
       }),
       h(StreakBadge, { streak }),
@@ -92,6 +94,7 @@ describe('ui smoke', () => {
         onSelect: noop,
       }),
       h(Leaderboard, { onOpen: noop }),
+      h(HelpOverlay, { open: true, onClose: noop }),
       h(Tournament, { difficulty: 'easy', refreshKey: 0, onOpen: noop }),
       h(TournamentOverlay, {
         open: true,
