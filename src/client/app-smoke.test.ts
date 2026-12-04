@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCrossword, emptyGrid } from '../shared/crossword';
+import { buildStreakView } from '../shared/streak';
 import { testPuzzleSpec } from './testPuzzle';
 import type { JudgingFrame } from './hooks/useJudging';
 import type { useGame } from './hooks/useGame';
@@ -182,6 +183,46 @@ describe('App', () => {
     expect(document.body.textContent).toContain('1 selected');
     expect(document.body.textContent).toContain('Swap 1 & end turn');
   }, 15_000);
+
+  it('shows the daily streak card', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const view = buildStreakView(
+      {
+        currentStreak: 3,
+        bestStreak: 5,
+        lastPlayedDate: '2026-12-03',
+        playedDates: ['2026-12-01', '2026-12-02', '2026-12-03'],
+        timeZone: 'UTC',
+        lastCompletedAt: null,
+      },
+      Date.parse('2026-12-04T12:00:00Z'),
+      'UTC'
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        new Response(
+          JSON.stringify(
+            String(input) === '/api/streak' ? view : emptyTournament()
+          ),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+    await mountApp();
+    await flushUntil(
+      () => document.body.textContent?.includes('Daily streak') ?? false
+    );
+
+    expect(document.body.textContent).toContain('Play today to extend');
+    expect(document.body.textContent).toContain('Best');
+    expect(
+      document.querySelector('[aria-label="Activity over the last seven days"]')
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[aria-label^="Current streak 3"]')
+    ).not.toBeNull();
+  });
 
   it('opens the leaderboard overlay from the header', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

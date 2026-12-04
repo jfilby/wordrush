@@ -3,6 +3,11 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { buildCrossword, emptyGrid } from '../shared/crossword';
 import { DIFFICULTIES } from '../shared/difficulty';
+import {
+  buildStreakView,
+  emptyStreakState,
+  type StreakView,
+} from '../shared/streak';
 import { testPuzzleSpec } from './testPuzzle';
 import { ClueBar, ClueLists } from './components/Clues';
 import { DragBoard } from './components/DragBoard';
@@ -11,6 +16,7 @@ import { GameResult } from './components/GameResult';
 import { Leaderboard } from './components/Leaderboard';
 import { RacePanel } from './components/RacePanel';
 import { SplashBanner } from './components/SplashBanner';
+import { StreakBadge, StreakCard } from './components/Streak';
 import { Tournament } from './components/Tournament';
 import { TournamentOverlay } from './components/TournamentOverlay';
 import {
@@ -23,6 +29,11 @@ import {
 } from './components/ui';
 
 const puzzle = buildCrossword(testPuzzleSpec);
+const streak: StreakView = buildStreakView(
+  emptyStreakState(),
+  Date.parse('2026-12-04T12:00:00Z'),
+  'UTC'
+);
 
 const noop = () => {};
 const noCells = new Set<string>();
@@ -50,7 +61,12 @@ describe('ui smoke', () => {
         soundEnabled: true,
         onToggleSound: noop,
         onOpenLeaderboard: noop,
+        streak,
       }),
+      h(StreakBadge, { streak }),
+      h(StreakCard, { streak, loading: false, error: false }),
+      h(StreakCard, { streak: null, loading: true, error: false }),
+      h(StreakCard, { streak: null, loading: false, error: true }),
       h(GameResult, { text: 'You win!', tone: 'win' }),
       h(GameResult, { text: 'You lose', tone: 'lose' }),
       h(GameResult, { text: 'It’s a tie!', tone: 'tie' }),

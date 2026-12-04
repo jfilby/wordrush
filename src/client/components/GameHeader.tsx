@@ -1,6 +1,8 @@
 import type { Difficulty } from '../../shared/difficulty';
+import type { StreakView } from '../../shared/streak';
 import { DIFFICULTIES, DIFFICULTY_LABELS } from '../../shared/difficulty';
 import { difficultyBadgeStyles } from '../lib/difficulty';
+import { StreakBadge } from './Streak';
 import { BrandMark, Button } from './ui';
 
 type Props = {
@@ -17,6 +19,7 @@ type Props = {
   soundEnabled: boolean;
   onToggleSound: () => void;
   onOpenLeaderboard: () => void;
+  streak: StreakView | null;
 };
 
 const RestartIcon = () => (
@@ -88,6 +91,7 @@ export const GameHeader = ({
   soundEnabled,
   onToggleSound,
   onOpenLeaderboard,
+  streak,
 }: Props) => (
   <header className="flex flex-wrap items-center gap-3">
     <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -132,6 +136,7 @@ export const GameHeader = ({
         'sm:justify-end xl:basis-auto'
       }
     >
+      <StreakBadge streak={streak} />
       <div
         role="group"
         aria-label="Difficulty"

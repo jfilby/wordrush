@@ -27,6 +27,7 @@ import {
 } from '../../shared/difficulty';
 import type { GlobalLeaderboardResponse } from '../../shared/leaderboard';
 import { isGlobalLeaderboardResponse } from '../../shared/leaderboard';
+import type { StreakView } from '../../shared/streak';
 import type { TournamentResponse } from '../../shared/tournament';
 import { isTournamentResponse } from '../../shared/tournament';
 
@@ -456,11 +457,12 @@ const getGame = async (): Promise<GameResponse> => {
 
 const postJson = async <T>(
   path: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {}
 ): Promise<T> => {
   const response = await api.request(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });
   expect(response.status).toBe(200);
@@ -2574,6 +2576,14 @@ describe('human matchmaking', () => {
     expect(submitted).toMatchObject({ type: 'solved', rank: null });
     expect(mock.zsets.has(easyStateKey('scores'))).toBe(false);
     expect(first.score).toBe(0);
+    for (const userId of ['u1', 'u2']) {
+      expect(
+        mock.hashes.get(`streak:player:${userId}`)?.get('currentStreak')
+      ).toBe('1');
+      expect(
+        mock.hashes.get(`streak:player:${userId}`)?.get('bestStreak')
+      ).toBe('1');
+    }
 
     const tournamentId = 'wt-2026-11-09-easy';
     expect(mock.strings.has(`lb:h2h:match:${matchId}`)).toBe(true);
@@ -2605,5 +2615,84 @@ describe('human matchmaking', () => {
       totalPoints: 80,
       gamesCompleted: 1,
     });
+  });
+});
+
+describe('daily streaks', () => {
+  it('returns an empty streak for a new player', async () => {
+    const response = await api.request('/streak', {
+      headers: { 'x-timezone': 'Asia/Tokyo' },
+    });
+
+    expect(response.status).toBe(200);
+    const streak: StreakView = await response.json();
+    expect(streak).toMatchObject({
+      currentStreak: 0,
+      bestStreak: 0,
+      lastPlayedDate: null,
+      today: '2026-11-14',
+      playedToday: false,
+      timeZone: 'Asia/Tokyo',
+    });
+    expect(streak.days).toHaveLength(7);
+  });
+
+  it('records a solved game once in the player timezone', async () => {
+    await getGame();
+    completeBoard('u1');
+    const first = await postJson<SubmitResponse>(
+      '/game/submit',
+      { letters: puzzle.solution },
+      { 'x-timezone': 'Pacific/Kiritimati' }
+    );
+    expect(first).toMatchObject({ type: 'solved' });
+
+    const response = await api.request('/streak');
+    expect(response.status).toBe(200);
+    const streak: StreakView = await response.json();
+    expect(streak).toMatchObject({
+      currentStreak: 1,
+      bestStreak: 1,
+      lastPlayedDate: '2026-11-15',
+      today: '2026-11-15',
+      playedToday: true,
+      timeZone: 'Pacific/Kiritimati',
+    });
+    expect(streak.days.at(-1)?.played).toBe(true);
+
+    await postJson<SubmitResponse>(
+      '/game/submit',
+      { letters: puzzle.solution },
+      { 'x-timezone': 'Pacific/Kiritimati' }
+    );
+    const again = await api.request('/streak');
+    const after: StreakView = await again.json();
+    expect(after.currentStreak).toBe(1);
+    expect(after.bestStreak).toBe(1);
+  });
+
+  it('counts a completed loss toward the streak', async () => {
+    const game = await getGame();
+    const cell = puzzle.cells.find((item) => !item.block);
+    if (!cell) throw new Error('puzzle too small');
+    const [tile] = makeTiles([answerAt(cell)], 'loss');
+    if (!tile) throw new Error('tile missing');
+    issueRack('u1', [tile]);
+    await postJson<EndTurnResponse>('/game/turn', {
+      letters: setChar(game.letters, cell, tile.letter),
+      rack: [],
+    });
+    setAiScore(9999);
+    completeBoard('u1');
+
+    const solved = await postJson<SubmitResponse>('/game/submit', {
+      letters: puzzle.solution,
+    });
+    expect(solved).toMatchObject({ type: 'solved', outcome: 'loss' });
+
+    const response = await api.request('/streak');
+    const streak: StreakView = await response.json();
+    expect(streak.currentStreak).toBe(1);
+    expect(streak.bestStreak).toBe(1);
   });
 });

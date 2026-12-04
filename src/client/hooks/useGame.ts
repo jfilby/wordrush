@@ -27,6 +27,7 @@ import {
   orderedEntries,
 } from '../../shared/crossword';
 import type { Difficulty } from '../../shared/difficulty';
+import { apiFetch } from '../lib/api';
 import {
   useJudging,
   type JudgementStart,
@@ -240,7 +241,7 @@ export const useGame = () => {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           if (cancelled) return;
           try {
-            const response = await fetch('/api/match');
+            const response = await apiFetch('/api/match');
             const data: MatchmakingResponse | ErrorResponse =
               await response.json();
             if (cancelled) return;
@@ -268,12 +269,12 @@ export const useGame = () => {
         } else {
           const response =
             matchData.type === 'waiting'
-              ? await fetch('/api/game/difficulty', {
+              ? await apiFetch('/api/game/difficulty', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ difficulty: matchData.difficulty }),
                 })
-              : await fetch('/api/game');
+              : await apiFetch('/api/game');
           const data: GameResponse | ErrorResponse = await response.json();
           if (data.type !== 'game') throw new Error(data.message);
           current = data;
@@ -338,7 +339,7 @@ export const useGame = () => {
       const previous = saveRef.current ?? Promise.resolve();
       const save = previous
         .then(() =>
-          fetch('/api/game/letters', {
+          apiFetch('/api/game/letters', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -618,7 +619,7 @@ export const useGame = () => {
     const letters = state.letters;
     const rack = state.rack;
     try {
-      const response = await fetch('/api/game/turn', {
+      const response = await apiFetch('/api/game/turn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -688,7 +689,7 @@ export const useGame = () => {
       const letters = state.letters;
       const rack = state.rack;
       try {
-        const response = await fetch('/api/game/swap', {
+        const response = await apiFetch('/api/game/swap', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -749,7 +750,7 @@ export const useGame = () => {
     epochRef.current += 1;
     const epoch = epochRef.current;
     try {
-      const response = await fetch('/api/game/restart', {
+      const response = await apiFetch('/api/game/restart', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -819,7 +820,7 @@ export const useGame = () => {
       )}`;
       try {
         if (!state.completion && snapshot !== savedRef.current) {
-          const saved = await fetch('/api/game/letters', {
+          const saved = await apiFetch('/api/game/letters', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -832,7 +833,7 @@ export const useGame = () => {
           if (!saved.ok) throw new Error('Could not save progress');
           savedRef.current = snapshot;
         }
-        const response = await fetch('/api/game/difficulty', {
+        const response = await apiFetch('/api/game/difficulty', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ difficulty }),
@@ -897,7 +898,7 @@ export const useGame = () => {
     setState((prev) => ({ ...prev, submitting: true, notice: null }));
     const epoch = epochRef.current;
     try {
-      const response = await fetch('/api/game/submit', {
+      const response = await apiFetch('/api/game/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1019,7 +1020,7 @@ export const useGame = () => {
           rackRef.current
         )}`;
         if (snapshot !== savedRef.current) {
-          const saved = await fetch('/api/game/letters', {
+          const saved = await apiFetch('/api/game/letters', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1033,7 +1034,7 @@ export const useGame = () => {
           savedRef.current = snapshot;
         }
       }
-      const response = await fetch('/api/match/join', {
+      const response = await apiFetch('/api/match/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ difficulty: current.puzzle?.difficulty }),
@@ -1076,7 +1077,7 @@ export const useGame = () => {
       if (epoch !== epochRef.current) return;
       console.error('Failed to find a human match', error);
       try {
-        const status = await fetch('/api/match');
+        const status = await apiFetch('/api/match');
         const data: MatchmakingResponse | ErrorResponse = await status.json();
         if (epoch !== epochRef.current) return;
         if (data.type === 'game') {
@@ -1137,7 +1138,7 @@ export const useGame = () => {
     const epoch = epochRef.current;
     setState((prev) => ({ ...prev, matching: true, notice: null }));
     try {
-      const response = await fetch('/api/match/cancel', {
+      const response = await apiFetch('/api/match/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
@@ -1156,7 +1157,7 @@ export const useGame = () => {
         });
         return;
       }
-      const gameResponse = await fetch('/api/game/difficulty', {
+      const gameResponse = await apiFetch('/api/game/difficulty', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ difficulty: current.puzzle?.difficulty }),
@@ -1201,7 +1202,7 @@ export const useGame = () => {
       polling = true;
       const epoch = epochRef.current;
       try {
-        const response = await fetch('/api/match');
+        const response = await apiFetch('/api/match');
         const data: MatchmakingResponse | ErrorResponse = await response.json();
         if (
           cancelled ||
@@ -1215,7 +1216,7 @@ export const useGame = () => {
         const current = stateRef.current;
         if (current.mode === 'ai') return;
         if (data.type === 'idle') {
-          const gameResponse = await fetch('/api/game/difficulty', {
+          const gameResponse = await apiFetch('/api/game/difficulty', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ difficulty: current.puzzle?.difficulty }),

@@ -51,7 +51,9 @@ import {
   type GlobalLeaderboardResponse,
 } from '../../shared/leaderboard';
 import type { TournamentResponse } from '../../shared/tournament';
+import { isValidTimeZone, type StreakView } from '../../shared/streak';
 import { getTournamentResponse } from '../services/tournament/store';
+import { loadStreak, rememberTimeZone } from '../services/streaks/store';
 import {
   cancelMatchmaking,
   getActiveMatchmaking,
@@ -91,6 +93,12 @@ const requestedDifficulty = (
 
 const requestedDate = (value: unknown): string | undefined =>
   isUtcDate(value) ? value : undefined;
+
+/** The browser sends its IANA timezone on every game request. */
+const requestTimeZone = (c: Context): string | undefined => {
+  const value = c.req.header('x-timezone');
+  return isValidTimeZone(value) ? value : undefined;
+};
 
 /**
  * The puzzle a solo mutation belongs to. A client may keep playing the game
@@ -441,6 +449,7 @@ api.post('/match/join', async (c) => {
   const difficulty = body.difficulty;
   try {
     const { userId, username } = await humanViewer();
+    await rememberTimeZone(redis, userId, requestTimeZone(c));
     const game = await dailyGame(date, difficulty);
     if (game === null) return await gameUnavailable(c, date, difficulty);
     return c.json<MatchmakingResponse>(
@@ -502,6 +511,21 @@ api.get('/game', async (c) => {
     console.error(`Game load failed for post ${postId}:`, error);
     return c.json<ErrorResponse>(
       { type: 'error', message: 'Failed to load game' },
+      500
+    );
+  }
+});
+
+api.get('/streak', async (c) => {
+  try {
+    const { userId } = await viewer();
+    return c.json<StreakView>(
+      await loadStreak(redis, userId, requestTimeZone(c))
+    );
+  } catch (error) {
+    console.error('Streak load failed', error);
+    return c.json<ErrorResponse>(
+      { type: 'error', message: 'Failed to load streak' },
       500
     );
   }
@@ -722,6 +746,7 @@ api.post('/game/turn', async (c) => {
       letters: parsed.letters,
       rack: parsed.rack,
       matchId,
+      timeZone: requestTimeZone(c),
     });
     if (result === null) {
       return c.json<ErrorResponse>(
@@ -773,6 +798,7 @@ api.post('/game/swap', async (c) => {
       rack: parsed.rack,
       swapIds,
       matchId,
+      timeZone: requestTimeZone(c),
     });
     if (result === null) {
       return c.json<ErrorResponse>(
@@ -822,6 +848,7 @@ api.post('/game/submit', async (c) => {
       puzzle,
       letters,
       matchId,
+      timeZone: requestTimeZone(c),
     });
     if (!result.correct) {
       return c.json<SubmitResponse>({

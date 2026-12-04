@@ -55,6 +55,7 @@ import {
   type MatchPlayer,
   type StoredMatch,
 } from './match';
+import { recordStreakCompletion } from '../services/streaks/store';
 import {
   queueCompletedMatch,
   settleTournamentMatch,
@@ -1258,10 +1259,12 @@ const judgeTurn = async (params: {
   swapIds?: readonly string[];
   matchId?: string;
   lockToken?: string;
+  timeZone?: string;
 }): Promise<TurnResult | null> => {
   const { date, difficulty, userId, puzzle, letters, rack } = params;
   const matchId = params.matchId;
   const lockToken = params.lockToken;
+  const timeZone = params.timeZone;
   const key = attemptKey(date, difficulty, userId, matchId);
   if ((await redis.hGet(key, 'elapsedMs')) !== undefined) return null;
   const humanMatch =
@@ -1456,6 +1459,23 @@ const judgeTurn = async (params: {
       } catch (error) {
         // Tournament scoring is best effort; the inbox recovers a failure.
         console.error('Tournament settlement failed', error);
+      }
+    }
+    if (solved) {
+      // Both players finish when the shared board is solved. A failure for
+      // one must not stop the other from receiving credit.
+      for (const player of humanMatch.players) {
+        try {
+          await recordStreakCompletion({
+            store: redis,
+            userId: player.userId,
+            completedAt,
+            timeZone: player.userId === userId ? timeZone : undefined,
+            fallbackTimeZone: timeZone,
+          });
+        } catch (error) {
+          console.error('Streak update failed', error);
+        }
       }
     }
     return {
@@ -1655,9 +1675,11 @@ const recordSolve = async (params: {
   puzzle: Crossword;
   letters: LetterGrid;
   matchId?: string;
+  timeZone?: string;
 }): Promise<SubmitResult> => {
   const { date, difficulty, userId, username, puzzle, letters } = params;
   const matchId = params.matchId;
+  const timeZone = params.timeZone;
   if (!isSolved(puzzle, letters)) {
     return { correct: false, wrongCount: wrongCells(puzzle, letters).length };
   }
@@ -1691,11 +1713,24 @@ const recordSolve = async (params: {
         1,
         Date.now() - (positiveNumber(stored.startedAt) ?? Date.now())
       );
+    // The solving turn already stamped the completion. Reuse it so a retry
+    // cannot credit a second calendar day.
+    const completedAt = positiveNumber(stored.completedAt) ?? Date.now();
     await redis.hSet(key, {
       elapsedMs: String(elapsedMs),
-      completedAt: String(Date.now()),
+      completedAt: String(completedAt),
       pending: '{}',
     });
+    try {
+      await recordStreakCompletion({
+        store: redis,
+        userId,
+        completedAt,
+        timeZone,
+      });
+    } catch (error) {
+      console.error('Streak update failed', error);
+    }
     return {
       correct: true,
       elapsedMs,
@@ -1780,6 +1815,17 @@ const recordSolve = async (params: {
     leaderboardResult === null ? elapsedMs : leaderboardResult.elapsedMs;
   if (officialElapsedMs !== elapsedMs) {
     await redis.hSet(key, { elapsedMs: String(officialElapsedMs) });
+  }
+
+  try {
+    await recordStreakCompletion({
+      store: redis,
+      userId,
+      completedAt: completedAt ?? Date.now(),
+      timeZone,
+    });
+  } catch (error) {
+    console.error('Streak update failed', error);
   }
 
   return {

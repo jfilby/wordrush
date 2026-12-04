@@ -12,6 +12,7 @@ import { GameHeader } from './components/GameHeader';
 import { GameResult } from './components/GameResult';
 import { Leaderboard } from './components/Leaderboard';
 import { LeaderboardOverlay } from './components/LeaderboardOverlay';
+import { StreakCard } from './components/Streak';
 import { Tournament } from './components/Tournament';
 import { TournamentOverlay } from './components/TournamentOverlay';
 import {
@@ -24,6 +25,7 @@ import { Alert, BrandMark, Button, Card } from './components/ui';
 import { useGame } from './hooks/useGame';
 import { useGameSounds } from './hooks/useGameSounds';
 import { useScrollToTop } from './hooks/useScrollToTop';
+import { useStreak } from './hooks/useStreak';
 import { formatTime } from './lib/format';
 import { preloadButtonSounds } from './services/buttonSounds';
 
@@ -31,6 +33,14 @@ const noCells = new Set<string>();
 
 export const App = () => {
   const game = useGame();
+  const streakRefresh = `${game.completion !== null ? 'done' : 'play'}:${
+    game.match?.status ?? 'none'
+  }`;
+  const {
+    streak,
+    loading: streakLoading,
+    error: streakError,
+  } = useStreak(streakRefresh);
   const judging = game.judging;
   const showResult = game.completion !== null && judging === null;
   const officialOutcome = game.completion?.outcome;
@@ -350,6 +360,7 @@ export const App = () => {
           soundEnabled={soundEnabled}
           onToggleSound={toggleSound}
           onOpenLeaderboard={openLeaderboard}
+          streak={streak}
         />
 
         <div className="flex justify-end">
@@ -708,6 +719,11 @@ export const App = () => {
               entries={puzzle.entries}
               activeKey={game.currentEntry?.key ?? null}
               onSelect={game.selectEntry}
+            />
+            <StreakCard
+              streak={streak}
+              loading={streakLoading}
+              error={streakError}
             />
             {game.mode === 'human' ? (
               <Card className="p-4">
