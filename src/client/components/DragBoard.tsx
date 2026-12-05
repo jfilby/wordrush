@@ -34,7 +34,7 @@ type Props = {
   placements: Readonly<Record<string, string>>;
   cursor: Cursor | null;
   activeCells: ReadonlySet<string>;
-  /** Cell keys glowing green after this turn's judging. */
+  /** Cell keys glowing green (or blue for the opponent) after judging. */
   correctCells: ReadonlySet<string>;
   /** Cell keys glowing red before wrong letters are reclaimed. */
   wrongCells: ReadonlySet<string>;
@@ -84,15 +84,13 @@ const openCellClass =
   'dark:fill-neutral-900 dark:stroke-neutral-700 ' +
   'cursor-pointer hover:stroke-brand/60';
 const selectedRackClass = 'fill-brand stroke-ink dark:fill-brand';
-const judgeCellClass =
-  'animate-judge-cell fill-none stroke-emerald-500 ' +
-  'dark:stroke-emerald-400';
+// Glow color follows currentColor from the SVG root, since dragology lerps
+// className and cannot transition between two fixed colors.
+const judgeCellClass = 'animate-judge-cell fill-none stroke-current';
 const judgeWrongClass =
   'animate-judge-wrong fill-none stroke-rose-500 ' +
   'dark:stroke-rose-400';
-const judgeWordClass =
-  'animate-judge-word fill-none stroke-emerald-500 ' +
-  'dark:stroke-emerald-400';
+const judgeWordClass = 'animate-judge-word fill-none stroke-current';
 const cellNumberClass =
   'pointer-events-none fill-neutral-600 dark:fill-neutral-300';
 const rackTrayClass =
@@ -640,11 +638,19 @@ export const DragBoard = ({
     rackY,
   ]);
 
+  // Correct tiles and words glow green for the player, blue for the AI.
+  const judgeColor =
+    judgingSide === 'opponent'
+      ? 'text-blue-500 dark:text-blue-400'
+      : 'text-emerald-500 dark:text-emerald-400';
+
   return (
     <div className="mx-auto w-full max-w-[420px]">
       <svg
         viewBox={`0 0 ${baseWidth} ${baseHeight}`}
-        className="w-full touch-none select-none overflow-visible"
+        className={
+          'w-full touch-none select-none overflow-visible ' + judgeColor
+        }
         role={swapMode ? 'group' : 'img'}
         aria-label={
           swapMode

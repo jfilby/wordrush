@@ -256,6 +256,49 @@ describe('DragBoard motion', () => {
     await act(async () => root.unmount());
   });
 
+  it('tints correct glows by judging side', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const renderSide = async (judgingSide: JudgingSide) => {
+      await act(async () => {
+        root.render(
+          h(
+            DragBoard,
+            boardProps({
+              judgingSide,
+              correctCells: new Set(['1:1']),
+              wordCells: new Set(['1:1', '1:2']),
+            })
+          )
+        );
+      });
+    };
+    const classes = () => ({
+      svg: container.querySelector('svg')?.getAttribute('class') ?? '',
+      cell: container
+        .querySelector('.animate-judge-cell')
+        ?.getAttribute('class'),
+      word: container
+        .querySelector('.animate-judge-word')
+        ?.getAttribute('class'),
+    });
+
+    await renderSide('player');
+    expect(classes().svg).toContain('text-emerald-500');
+    expect(classes().cell).toContain('stroke-current');
+    expect(classes().word).toContain('stroke-current');
+
+    await renderSide('opponent');
+    expect(classes().svg).toContain('text-blue-500');
+    expect(classes().svg).not.toContain('text-emerald-500');
+    expect(classes().cell).toContain('stroke-current');
+    expect(classes().word).toContain('stroke-current');
+
+    await act(async () => root.unmount());
+  });
+
   it('keeps dragology classes stable across state changes', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     const container = document.createElement('div');
