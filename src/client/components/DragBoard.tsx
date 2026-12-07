@@ -24,6 +24,16 @@ import {
   openDropCells,
   type BoardTile,
 } from './dragDrop';
+import {
+  BOARD_MAX_WIDTH,
+  BOARD_X,
+  BOARD_Y,
+  CELL,
+  GAP,
+  RACK_GAP,
+  RACK_TILE,
+  boardCanvas,
+} from '../lib/boardLayout';
 
 type BoardState = { tiles: BoardTile[] };
 
@@ -54,14 +64,10 @@ type Props = {
   onPlaceTile: (tileId: string, pos: CellPos) => void;
   onMoveTile: (tileId: string, pos: CellPos) => void;
   onReturnTile: (tileId: string) => void;
+  /** Cap on the board width, so the clue and turn row share its viewport. */
+  maxWidth?: number;
 };
 
-const CELL = 64;
-const GAP = 4;
-const BOARD_X = 12;
-const BOARD_Y = 8;
-const RACK_TILE = 54;
-const RACK_GAP = 10;
 const RACK_SLOT_WIDTH = RACK_SIZE * RACK_TILE + (RACK_SIZE - 1) * RACK_GAP;
 const DEAL_STAGGER_MS = 70;
 const DEAL_ANIMATION_MS = 500;
@@ -187,6 +193,7 @@ export const DragBoard = ({
   onPlaceTile,
   onMoveTile,
   onReturnTile,
+  maxWidth = BOARD_MAX_WIDTH,
 }: Props) => {
   const tiles = useMemo(
     () => buildTiles(letters, rack, placements),
@@ -244,10 +251,9 @@ export const DragBoard = ({
   }, [flying, reducedMotion]);
 
   // Grid geometry follows the puzzle size so every difficulty tier fits.
+  const { width: baseWidth, height: baseHeight } = boardCanvas(puzzle.size);
   const boardSize = CELL * puzzle.size + GAP * (puzzle.size - 1);
   const rackY = BOARD_Y + boardSize + 34;
-  const baseWidth = BOARD_X * 2 + boardSize;
-  const baseHeight = rackY + RACK_TILE + 12;
 
   /** Snapshot of open squares, kept stable for one drag gesture. */
   const dragCells = useRef<{ tileId: string; cells: Set<string> } | null>(null);
@@ -645,7 +651,10 @@ export const DragBoard = ({
       : 'text-emerald-500 dark:text-emerald-400';
 
   return (
-    <div className="mx-auto w-full max-w-[420px]">
+    <div
+      className="mx-auto w-full"
+      style={{ maxWidth: `${maxWidth}px` }}
+    >
       <svg
         viewBox={`0 0 ${baseWidth} ${baseHeight}`}
         className={

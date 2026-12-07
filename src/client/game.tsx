@@ -1,6 +1,13 @@
 import './index.css';
 
-import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  StrictMode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CellPos } from '../shared/crossword';
 import { cellKey } from '../shared/crossword';
@@ -23,6 +30,7 @@ import {
 } from './components/Matchmaking';
 import { RacePanel } from './components/RacePanel';
 import { Alert, BrandMark, Button, Card } from './components/ui';
+import { useBoardFit, type BoardFitRefs } from './hooks/useBoardFit';
 import { useGame } from './hooks/useGame';
 import { useGameSounds } from './hooks/useGameSounds';
 import { useScrollToTop } from './hooks/useScrollToTop';
@@ -204,6 +212,19 @@ export const App = () => {
     const swapped = await game.swapTurn(ids);
     if (swapped) clearSwap();
   };
+
+  const clueBarRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
+  const boardFitRefs = useMemo<BoardFitRefs>(
+    () => ({ clueBar: clueBarRef, card: cardRef, controls: controlsRef }),
+    []
+  );
+  const boardMaxWidth = useBoardFit(
+    game.puzzle?.size ?? 0,
+    boardFitRefs,
+    game.status === 'ready'
+  );
 
   const activeCells = useMemo(
     () =>
@@ -501,15 +522,17 @@ export const App = () => {
           <div
             className={
               'mx-auto flex w-full max-w-[440px] flex-col gap-3 ' +
-              'lg:mx-0 lg:max-w-none lg:w-[min(44%,440px)]'
+              'lg:mx-0 lg:max-w-none lg:w-[460px]'
             }
           >
-            <ClueBar
-              entry={game.currentEntry}
-              onPrevious={() => game.nextEntry(-1)}
-              onNext={() => game.nextEntry(1)}
-            />
-            <Card className="board-surface p-3 sm:p-4">
+            <div ref={clueBarRef}>
+              <ClueBar
+                entry={game.currentEntry}
+                onPrevious={() => game.nextEntry(-1)}
+                onNext={() => game.nextEntry(1)}
+              />
+            </div>
+            <Card ref={cardRef} className="board-surface p-3 sm:p-4">
               <DragBoard
                 puzzle={puzzle}
                 letters={letters}
@@ -539,9 +562,13 @@ export const App = () => {
                 onPlaceTile={game.placeTile}
                 onMoveTile={game.moveTile}
                 onReturnTile={game.returnTile}
+                maxWidth={boardMaxWidth}
               />
             </Card>
-            <div className="flex flex-col gap-2.5">
+            <div
+              ref={controlsRef}
+              className="flex flex-col gap-2.5"
+            >
               {!game.completion &&
                 !boardLocked &&
                 (swapMode ? (

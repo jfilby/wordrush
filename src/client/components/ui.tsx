@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 
 type ButtonVariant = 'primary' | 'secondary' | 'quiet';
 
@@ -111,10 +111,12 @@ export const SectionTitle = ({ children, className = '' }: LabelProps) => (
 type CardProps = {
   children: ReactNode;
   className?: string;
+  ref?: Ref<HTMLElement>;
 };
 
-export const Card = ({ children, className = '' }: CardProps) => (
+export const Card = ({ children, className = '', ref }: CardProps) => (
   <section
+    ref={ref}
     className={
       'rounded-card border border-neutral-200/80 bg-white shadow-card ' +
       `dark:border-neutral-800 dark:bg-neutral-900 ${className}`
