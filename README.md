@@ -15,6 +15,7 @@ hackathon.
 - Leaderboard shows best times against the AI
 - Human vs human games show in the weekly tournament board
 - Gameplay has been carefully balanced to be fun but challenging
+- Sounds for letter/tile actions, or when a game is won, lost or tied
 
 
 ## Rules
